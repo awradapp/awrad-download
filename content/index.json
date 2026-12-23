@@ -30,6 +30,13 @@
    "type": "book",
    "title": "كتاب تجريبي من النت",
    "file": "content/demo-book.json"
+  },
+  {
+   "id": "imy023xp0yux",
+   "type": "image",
+   "title": "أوراد",
+   "file": "content/image-imy023xp0yux.png",
+   "bytes": 42329
   }
  ]
 }
