@@ -1,7 +1,10 @@
 {
-  "version": 1,
-  "items": [
-    {"id": "t1", "type": "poem", "title": "قصيدة تجريبية ١", "file": "content/t1.txt", "bytes": 0},
-    {"id": "t2", "type": "poem", "title": "قصيدة تجريبية ٢", "file": "content/t2.txt", "bytes": 0}
-  ]
+ "version": 1,
+ "items": [
+  {"id": "t1", "type": "poem", "title": "قصيدة تجريبية ١", "file": "content/t1.txt"},
+  {"id": "t2", "type": "poem", "title": "قصيدة تجريبية ٢", "file": "content/t2.txt"},
+  {"id": "p1", "type": "image", "title": "صورة سيدي البدوي", "file": "content/elbadawy.jpg"},
+  {"id": "a1", "type": "audio", "title": "تسجيل تجريبي", "file": "content/demo-audio.mp3"},
+  {"id": "b1", "type": "book", "title": "كتاب تجريبي من النت", "file": "content/demo-book.json"}
+ ]
 }
