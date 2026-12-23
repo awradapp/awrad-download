@@ -339,7 +339,7 @@
     sections.push(cur);
     sections = sections.filter(function(s){ return s.lines.length || s.name; });
     if (!sections.length) sections = [{ name: title, lines: [] }];
-    if (sections.length === 1 && !sections[0].name) sections[0].name = title;
+    if (!sections[0].name) sections[0].name = title;
     return { title: title, author:"", note:"", sections: sections };
   }
 
