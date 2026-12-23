@@ -69,11 +69,21 @@
   a{color:var(--gold)}
   .items{list-style:none;margin:0;padding:0}
   .items li{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+  .thumb{flex:0 0 auto;width:46px;height:46px;border-radius:9px;overflow:hidden;background:var(--chip);display:flex;align-items:center;justify-content:center;color:var(--gold)}
+  .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .thumb svg{width:22px;height:22px;display:block}
   .items li:last-child{border-bottom:0}
   .items .t{flex:1;min-width:0}
   .items .title{font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .items .meta{font-size:12px;color:var(--muted)}
   .del{background:transparent;border:0;color:var(--danger);font-size:20px;line-height:1;padding:6px 8px;cursor:pointer;font-family:inherit}
+  .edit{background:transparent;border:0;color:var(--gold);font-size:17px;line-height:1;padding:6px 8px;cursor:pointer;font-family:inherit}
+  .items li.editing{display:block}
+  .edit-title{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font-size:16px;font-family:inherit}
+  .edit-actions{display:flex;gap:6px;margin-top:7px}
+  .edit-type{flex:1;min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font-size:14px;font-family:inherit}
+  .mini{padding:9px 14px;border-radius:9px;border:1px solid var(--line);background:transparent;color:var(--ink);font-size:15px;font-family:inherit;cursor:pointer}
+  .mini.save{background:var(--green);border-color:var(--green);color:#fff;font-weight:600}
   .empty{font-size:14px;color:var(--muted);padding:6px 0}
   .who{font-size:13px;color:var(--green);margin-top:8px}
   footer{text-align:center;font-size:12px;color:var(--muted);margin-top:16px}
@@ -151,6 +161,14 @@
   var BRANCH = "main";
   var API = "https://api.github.com";
   var TOKEN_KEY = "awrad_token";
+  var RAW = "https://raw.githubusercontent.com/awradapp/awrad-download/main/";
+  var ICON = {
+    audio:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a9 9 0 0 1 0 12"/></svg>',
+    video:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5l5 2.5-5 2.5z" fill="currentColor" stroke="none"/></svg>',
+    book:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5z"/><path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5A1.5 1.5 0 0 0 20 18.5z"/></svg>',
+    poem:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M5 12h14M5 17h9"/></svg>',
+    image:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="M21 16l-5-4-9 7"/></svg>'
+  };
 
   var TYPE_LABEL = { poem:"نص", image:"صورة", audio:"صوت", video:"فيديو", book:"كتاب" };
   var DEFAULT_EXT = { poem:".txt", image:".jpg", audio:".mp3", video:".mp4", book:".json" };
@@ -214,7 +232,7 @@
 
   function friendlyError(e){
     var m = (e && e.message) ? String(e.message) : "";
-    if (/^(التوكن|محتاج|اختار|اكتب|الملف أكبر|مش لاقي|حصل تعارض|جيت هاب)/.test(m)) return m;
+    if (/^(التوكن|محتاج|اختار|اكتب|الملف أكبر|مش لاقي|حصل تعارض|جيت هاب|العنصر)/.test(m)) return m;
     if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) return "النت قطع أو السيرفر مش رادّ";
     return "حصل خطأ غير متوقع";
   }
@@ -258,6 +276,23 @@
     return { sha: j.sha, data: data };
   }
 
+  function thumbFor(it){
+    var d = document.createElement("div");
+    d.className = "thumb";
+    if (it.type === "image" && it.file){
+      var img = document.createElement("img");
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.alt = "";
+      img.src = RAW + String(it.file).split("/").map(encodeURIComponent).join("/");
+      img.onerror = function(){ img.remove(); d.innerHTML = ICON.image; };
+      d.appendChild(img);
+    } else {
+      d.innerHTML = ICON[it.type] || ICON.poem;
+    }
+    return d;
+  }
+
   function renderItems(){
     var ul = $("items");
     ul.innerHTML = "";
@@ -276,15 +311,93 @@
       m.className = "meta";
       m.textContent = (TYPE_LABEL[it.type] || it.type) + (it.bytes ? " · " + bytes(it.bytes) : "");
       box.appendChild(t); box.appendChild(m);
+      var edit = document.createElement("button");
+      edit.className = "edit";
+      edit.type = "button";
+      edit.title = "تعديل";
+      edit.textContent = "✎";
+      edit.addEventListener("click", function(){ editItem(it, li); });
       var del = document.createElement("button");
       del.className = "del";
       del.type = "button";
       del.title = "حذف";
       del.textContent = "×";
       del.addEventListener("click", function(){ removeItem(it); });
-      li.appendChild(box); li.appendChild(del);
+      li.appendChild(thumbFor(it));
+      li.appendChild(box); li.appendChild(edit); li.appendChild(del);
       ul.appendChild(li);
     });
+  }
+
+  function editItem(it, li){
+    if (state.busy) return;
+    li.className = "editing";
+    li.innerHTML = "";
+
+    var input = document.createElement("input");
+    input.type = "text";
+    input.className = "edit-title";
+    input.value = it.title || "";
+    input.placeholder = "الاسم";
+
+    var sel = document.createElement("select");
+    sel.className = "edit-type";
+    Object.keys(TYPE_LABEL).forEach(function(k){
+      var o = document.createElement("option");
+      o.value = k;
+      o.textContent = TYPE_LABEL[k];
+      if (k === it.type) o.selected = true;
+      sel.appendChild(o);
+    });
+
+    var actions = document.createElement("div");
+    actions.className = "edit-actions";
+    var ok = document.createElement("button");
+    ok.type = "button";
+    ok.className = "mini save";
+    ok.textContent = "حفظ";
+    var cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "mini";
+    cancel.textContent = "إلغاء";
+    actions.appendChild(ok);
+    actions.appendChild(sel);
+    actions.appendChild(cancel);
+
+    li.appendChild(input);
+    li.appendChild(actions);
+
+    ok.addEventListener("click", function(){ saveEdit(it, input.value, sel.value); });
+    cancel.addEventListener("click", function(){ renderItems(); });
+    input.focus();
+  }
+
+  async function saveEdit(it, newTitle, newType){
+    if (state.busy) return;
+    var status = $("listStatus");
+    var title = (newTitle || "").trim();
+    if (!token()){ setStatus(status, "محتاج التوكن الأول عشان تعدّل.", "err"); return; }
+    if (!title){ setStatus(status, "اكتب الاسم الأول.", "err"); return; }
+    state.busy = true;
+    setStatus(status, "بيحفظ…");
+    try{
+      var idx = await loadIndex();
+      var found = false;
+      idx.data.items.forEach(function(x){
+        if (x.id === it.id){ x.title = title; if (newType) x.type = newType; found = true; }
+      });
+      if (!found) throw new Error("العنصر مش موجود في الفهرس");
+      await ghPut("content/index.json", b64FromText(JSON.stringify(idx.data, null, 1)),
+        "Rename \"" + (it.title || it.id) + "\" to \"" + title + "\"", idx.sha);
+      await refresh();
+      setStatus(status, "اتحفظ التعديل.", "ok");
+    }catch(e){
+      console.error(e);
+      setStatus(status, friendlyError(e), "err");
+      await refresh();
+    }finally{
+      state.busy = false;
+    }
   }
 
   async function refresh(){
