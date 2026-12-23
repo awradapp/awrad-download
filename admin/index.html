@@ -283,11 +283,13 @@
       renderItems();
       if ($("listStatus").textContent === "بيحمّل…") setStatus($("listStatus"), "");
     }catch(e){
-      setStatus($("listStatus"), e.message, "err");
+      console.error(e);
+      setStatus($("listStatus"), friendlyError(e), "err");
     }
   }
 
   function setType(t){
+    if (state.busy) return;
     state.type = t;
     Array.prototype.forEach.call(document.querySelectorAll(".chip"), function(c){
       c.setAttribute("aria-pressed", String(c.dataset.type === t));
@@ -350,25 +352,33 @@
     return { title: title, author:"", note:"", sections: sections };
   }
 
+  function friendlyError(e){
+    var m = (e && e.message) ? String(e.message) : "";
+    if (/^(التوكن|محتاج|اختار|اكتب|الملف أكبر|مش لاقي|حصل تعارض|جيت هاب رفض|ملف الفهرس)/.test(m)) return m;
+    if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) return "النت قطع أو السيرفر مش رادّ. جرّب تاني.";
+    return "حصل خطأ غير متوقع. جرّب تاني.";
+  }
+
   async function save(){
     if (state.busy) return;
     var status = $("status");
     var title = $("title").value.trim();
     var type = state.type;
+    var file = state.file;
 
     if (!token()){ setStatus(status, "محتاج تحط التوكن الأول في الإعداد.", "err"); $("setup").open = true; return; }
-    if (!state.file){ setStatus(status, "اختار ملف الأول.", "err"); return; }
+    if (!file || !file.size){ setStatus(status, "اختار الملف الأول.", "err"); return; }
     if (!title){ setStatus(status, "اكتب العنوان.", "err"); return; }
-    if (state.file.size > MAX_SIZE){ setStatus(status, "الملف أكبر من ٤٠ ميجا. صغّره الأول.", "err"); return; }
+    if (file.size > MAX_SIZE){ setStatus(status, "الملف أكبر من ٤٠ ميجا. صغّره الأول.", "err"); return; }
 
     state.busy = true;
     $("saveBtn").disabled = true;
     setStatus(status, "بيرفع الملف…");
 
     try{
-      var name = state.file.name;
+      var name = file.name;
       var ext = extOf(name);
-      var raw = await readBytes(state.file);
+      var raw = await readBytes(file);
       var payloadB64, outName, outExt;
 
       if (type === "book" && ext !== ".json"){
@@ -391,7 +401,7 @@
       var idx = await loadIndex();
       idx.data.items.push({
         id: id, type: type, title: title, file: path,
-        bytes: type === "book" && ext !== ".json" ? payloadB64.length * 0.75 : state.file.size
+        bytes: type === "book" && ext !== ".json" ? payloadB64.length * 0.75 : file.size
       });
       idx.data.items[idx.data.items.length - 1].bytes = Math.round(idx.data.items[idx.data.items.length - 1].bytes);
       idx.data.version = idx.data.version || 1;
@@ -402,7 +412,7 @@
       }catch(e){
         if (/تعارض/.test(e.message)){
           var idx2 = await loadIndex();
-          idx2.data.items.push({ id:id, type:type, title:title, file:path, bytes: state.file.size });
+          idx2.data.items.push({ id:id, type:type, title:title, file:path, bytes: file.size });
           await ghPut("content/index.json", b64FromText(JSON.stringify(idx2.data, null, 1)),
             "Add \"" + title + "\" to index", idx2.sha);
         } else { throw e; }
@@ -415,7 +425,8 @@
       $("fileName").textContent = "مفيش ملف مختار";
       await refresh();
     }catch(e){
-      setStatus(status, e.message || "حصل خطأ.", "err");
+      console.error(e);
+      setStatus(status, friendlyError(e), "err");
     }finally{
       state.busy = false;
       $("saveBtn").disabled = false;
@@ -445,7 +456,8 @@
       await refresh();
       setStatus($("listStatus"), "اتحذف من التطبيق.", "ok");
     }catch(e){
-      setStatus($("listStatus"), e.message || "حصل خطأ.", "err");
+      console.error(e);
+      setStatus($("listStatus"), friendlyError(e), "err");
     }finally{
       state.busy = false;
     }
@@ -485,7 +497,7 @@
       await refresh();
     }catch(e){
       localStorage.removeItem(TOKEN_KEY);
-      setStatus($("status"), e.message || "التوكن مش شغال.", "err");
+      setStatus($("status"), friendlyError(e), "err");
     }
   }
 
@@ -498,6 +510,11 @@
   $("saveBtn").addEventListener("click", save);
   $("reloadBtn").addEventListener("click", refresh);
   $("saveToken").addEventListener("click", saveToken);
+
+  window.addEventListener("error", function(){
+    var st = $("status");
+    if (st && !st.textContent) setStatus(st, "حصل خطأ غير متوقع. جرّب تاني.", "err");
+  });
 
   setType("poem");
   renderTokenState();
