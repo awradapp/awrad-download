@@ -42,6 +42,9 @@
     color:var(--ink);font-size:13px;font-family:inherit;cursor:pointer;text-align:center;
   }
   .chip[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#fff;font-weight:600}
+  .chip:disabled{opacity:.45;cursor:default}
+  .file-btn:disabled{opacity:.45;cursor:default}
+  input[type=text]:disabled{opacity:.6}
   .file-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .file-btn{
     padding:10px 14px;border:1px dashed var(--gold);border-radius:10px;background:transparent;
@@ -98,13 +101,15 @@
 
     <label>الملف</label>
     <div class="file-row">
-      <button class="file-btn" type="button" id="pickBtn">اختيار ملف</button>
+      <button class="file-btn" type="button" id="pickBtn">اختيار ملفات</button>
       <span class="file-name" id="fileName">مفيش ملف مختار</span>
-      <input type="file" id="file" hidden>
+      <input type="file" id="file" multiple hidden>
     </div>
 
-    <label for="title">العنوان</label>
-    <input type="text" id="title" placeholder="اكتب اسم العنصر" autocomplete="off">
+    <div id="titleWrap">
+      <label for="title">العنوان</label>
+      <input type="text" id="title" placeholder="اكتب اسم العنصر" autocomplete="off">
+    </div>
 
     <button class="btn" type="button" id="saveBtn">حفظ ونشر</button>
     <div class="status" id="status"></div>
@@ -159,7 +164,7 @@
   var BIG_WARN = 25 * 1024 * 1024;
   var MAX_SIZE = 40 * 1024 * 1024;
 
-  var state = { type:"poem", file:null, token:"", items:[], busy:false };
+  var state = { type:"poem", files:[], token:"", items:[], busy:false };
   var $ = function(id){ return document.getElementById(id); };
 
   function token(){ return localStorage.getItem(TOKEN_KEY) || ""; }
@@ -204,7 +209,14 @@
     if (status === 404) return "مش لاقي المستودع. اتأكد إن التوكن لحساب awradapp ومختار عليه awrad-download.";
     if (status === 409) return "حصل تعارض في ملف الفهرس. جرّب تاني.";
     if (status === 422) return "جيت هاب رفض الملف (ممكن يكون كبير أوي أو الاسم مش مناسب).";
-    return "خطأ من جيت هاب (" + status + ")" + (body ? ": " + String(body).slice(0,120) : "");
+    return "جيت هاب رفض العملية (" + status + ")";
+  }
+
+  function friendlyError(e){
+    var m = (e && e.message) ? String(e.message) : "";
+    if (/^(التوكن|محتاج|اختار|اكتب|الملف أكبر|مش لاقي|حصل تعارض|جيت هاب)/.test(m)) return m;
+    if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) return "النت قطع أو السيرفر مش رادّ";
+    return "حصل خطأ غير متوقع";
   }
 
   async function ghGet(path){
@@ -276,16 +288,29 @@
   }
 
   async function refresh(){
-    setStatus($("listStatus"), "بيحمّل…");
+    if ($("listStatus").textContent === "") setStatus($("listStatus"), "بيحمّل…");
     try{
       var res = await loadIndex();
       state.items = res.data.items || [];
       renderItems();
       if ($("listStatus").textContent === "بيحمّل…") setStatus($("listStatus"), "");
     }catch(e){
-      console.error(e);
       setStatus($("listStatus"), friendlyError(e), "err");
     }
+  }
+
+  function renderFileInfo(){
+    var n = state.files.length;
+    if (!n){
+      $("fileName").textContent = "مفيش ملف مختار";
+    } else if (n === 1){
+      $("fileName").textContent = state.files[0].name + " · " + bytes(state.files[0].size);
+    } else {
+      var total = 0;
+      for (var i = 0; i < n; i++) total += state.files[i].size;
+      $("fileName").textContent = n + " ملفات · " + bytes(total) + " — كل ملف هياخد اسمه";
+    }
+    $("titleWrap").style.display = (n > 1) ? "none" : "block";
   }
 
   function setType(t){
@@ -296,22 +321,30 @@
     });
     $("file").setAttribute("accept", ACCEPT[t] || "");
     $("file").value = "";
-    state.file = null;
-    $("fileName").textContent = "مفيش ملف مختار";
+    state.files = [];
+    renderFileInfo();
     var ph = { poem:"اسم القصيدة أو النص", image:"اسم الصورة", audio:"اسم التسجيل", video:"اسم الفيديو", book:"اسم الكتاب" }[t];
     $("title").placeholder = ph || "اكتب اسم العنصر";
   }
 
   function pickFile(){
+    if (state.busy) return;
     $("file").click();
   }
 
   function onFile(){
-    var f = $("file").files && $("file").files[0];
-    state.file = f || null;
-    $("fileName").textContent = f ? (f.name + " · " + bytes(f.size)) : "مفيش ملف مختار";
-    if (f && f.size > BIG_WARN){
-      setStatus($("status"), "الملف كبير (" + bytes(f.size) + ") — الرفع ممكن ياخد وقت. الأفضل على Wi-Fi.");
+    var list = $("file").files;
+    state.files = list ? Array.prototype.slice.call(list) : [];
+    renderFileInfo();
+    var status = $("status");
+    if (!state.files.length) return;
+    if (state.files.length > 1){
+      setStatus(status, state.files.length + " ملفات جاهزة — هيترفعوا واحد ورا التاني.");
+      return;
+    }
+    var f = state.files[0];
+    if (f.size > BIG_WARN){
+      setStatus(status, "الملف كبير (" + bytes(f.size) + ") — الرفع ممكن ياخد وقت. الأفضل على Wi-Fi.");
     }
   }
 
@@ -319,7 +352,7 @@
     return new Promise(function(res, rej){
       var fr = new FileReader();
       fr.onload = function(){ res(new Uint8Array(fr.result)); };
-      fr.onerror = function(){ rej(new Error("مش قادر أقرأ الملف.")); };
+      fr.onerror = function(){ rej(new Error("مش قادر أقرأ الملف")); };
       fr.readAsArrayBuffer(file);
     });
   }
@@ -327,6 +360,11 @@
   function extOf(name){
     var i = name.lastIndexOf(".");
     return i > 0 ? name.slice(i).toLowerCase() : "";
+  }
+
+  function titleFromName(name){
+    var base = name.replace(/\.[^.]+$/, "").replace(/[_]+/g, " ").trim();
+    return base || name;
   }
 
   function makeId(type){
@@ -352,85 +390,111 @@
     return { title: title, author:"", note:"", sections: sections };
   }
 
-  function friendlyError(e){
-    var m = (e && e.message) ? String(e.message) : "";
-    if (/^(التوكن|محتاج|اختار|اكتب|الملف أكبر|مش لاقي|حصل تعارض|جيت هاب رفض|ملف الفهرس)/.test(m)) return m;
-    if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) return "النت قطع أو السيرفر مش رادّ. جرّب تاني.";
-    return "حصل خطأ غير متوقع. جرّب تاني.";
+  function setBusyUI(on){
+    $("saveBtn").disabled = on;
+    $("title").disabled = on;
+    $("pickBtn").disabled = on;
+    Array.prototype.forEach.call(document.querySelectorAll(".chip"), function(c){ c.disabled = on; });
+  }
+
+  async function uploadOne(file, title, type){
+    var name = file.name;
+    var ext = extOf(name);
+    var raw = await readBytes(file);
+    var payloadB64, outExt;
+
+    if (type === "book" && ext !== ".json"){
+      var text = new TextDecoder().decode(raw);
+      payloadB64 = b64FromText(JSON.stringify(textToBook(text, title), null, 1));
+      outExt = ".json";
+    } else {
+      payloadB64 = b64FromBytes(raw);
+      outExt = ext || DEFAULT_EXT[type];
+    }
+
+    var id = makeId(type);
+    var outName = type + "-" + id + outExt;
+    var path = "content/" + outName;
+
+    await ghPut(path, payloadB64, "Add " + outName, null);
+
+    var idx = await loadIndex();
+    idx.data.items.push({ id:id, type:type, title:title, file:path, bytes: file.size });
+    idx.data.version = idx.data.version || 1;
+    try{
+      await ghPut("content/index.json", b64FromText(JSON.stringify(idx.data, null, 1)),
+        "Add \"" + title + "\" to index", idx.sha);
+    }catch(e){
+      if (/تعارض/.test(e.message)){
+        var idx2 = await loadIndex();
+        idx2.data.items.push({ id:id, type:type, title:title, file:path, bytes: file.size });
+        await ghPut("content/index.json", b64FromText(JSON.stringify(idx2.data, null, 1)),
+          "Add \"" + title + "\" to index", idx2.sha);
+      } else { throw e; }
+    }
+    return true;
   }
 
   async function save(){
     if (state.busy) return;
     var status = $("status");
-    var title = $("title").value.trim();
     var type = state.type;
-    var file = state.file;
+    var files = state.files.slice();
+    var multi = files.length > 1;
+    var title = $("title").value.trim();
 
     if (!token()){ setStatus(status, "محتاج تحط التوكن الأول في الإعداد.", "err"); $("setup").open = true; return; }
-    if (!file || !file.size){ setStatus(status, "اختار الملف الأول.", "err"); return; }
-    if (!title){ setStatus(status, "اكتب العنوان.", "err"); return; }
-    if (file.size > MAX_SIZE){ setStatus(status, "الملف أكبر من ٤٠ ميجا. صغّره الأول.", "err"); return; }
+    if (!files.length){ setStatus(status, "اختار الملف الأول.", "err"); return; }
+    if (!multi && !title){ setStatus(status, "اكتب العنوان.", "err"); return; }
 
     state.busy = true;
-    $("saveBtn").disabled = true;
-    setStatus(status, "بيرفع الملف…");
+    setBusyUI(true);
 
+    var done = [], failed = [];
     try{
-      var name = file.name;
-      var ext = extOf(name);
-      var raw = await readBytes(file);
-      var payloadB64, outName, outExt;
-
-      if (type === "book" && ext !== ".json"){
-        var text = new TextDecoder().decode(raw);
-        var bookJson = textToBook(text, title);
-        payloadB64 = b64FromText(JSON.stringify(bookJson, null, 1));
-        outExt = ".json";
-      } else {
-        payloadB64 = b64FromBytes(raw);
-        outExt = ext || DEFAULT_EXT[type];
+      for (var i = 0; i < files.length; i++){
+        var f = files[i];
+        var t = multi ? titleFromName(f.name) : title;
+        if (multi){
+          setStatus(status, "بيرفع " + (i + 1) + " من " + files.length + ": " + f.name);
+        } else {
+          setStatus(status, "بيتم الرفع… ما تقفلش الصفحة.");
+        }
+        if (f.size > MAX_SIZE){
+          failed.push({ name: f.name, why: "أكبر من ٤٠ ميجا" });
+          continue;
+        }
+        try{
+          await uploadOne(f, t, type);
+          done.push(f.name);
+        }catch(e){
+          console.error(e);
+          failed.push({ name: f.name, why: friendlyError(e) });
+        }
       }
-
-      var id = makeId(type);
-      outName = type + "-" + id + outExt;
-      var path = "content/" + outName;
-
-      await ghPut(path, payloadB64, "Add " + outName, null);
-
-      setStatus(status, "بيحدّث الفهرس…");
-      var idx = await loadIndex();
-      idx.data.items.push({
-        id: id, type: type, title: title, file: path,
-        bytes: type === "book" && ext !== ".json" ? payloadB64.length * 0.75 : file.size
-      });
-      idx.data.items[idx.data.items.length - 1].bytes = Math.round(idx.data.items[idx.data.items.length - 1].bytes);
-      idx.data.version = idx.data.version || 1;
-
-      try{
-        await ghPut("content/index.json", b64FromText(JSON.stringify(idx.data, null, 1)),
-          "Add \"" + title + "\" to index", idx.sha);
-      }catch(e){
-        if (/تعارض/.test(e.message)){
-          var idx2 = await loadIndex();
-          idx2.data.items.push({ id:id, type:type, title:title, file:path, bytes: file.size });
-          await ghPut("content/index.json", b64FromText(JSON.stringify(idx2.data, null, 1)),
-            "Add \"" + title + "\" to index", idx2.sha);
-        } else { throw e; }
-      }
-
-      setStatus(status, "اتحفظ ونُشر: " + title + " — افتح التطبيق واضغط «تحديث المحتوى».", "ok");
-      $("title").value = "";
-      $("file").value = "";
-      state.file = null;
-      $("fileName").textContent = "مفيش ملف مختار";
-      await refresh();
-    }catch(e){
-      console.error(e);
-      setStatus(status, friendlyError(e), "err");
     }finally{
       state.busy = false;
-      $("saveBtn").disabled = false;
+      setBusyUI(false);
     }
+
+    $("title").value = "";
+    $("file").value = "";
+    state.files = [];
+    renderFileInfo();
+
+    var msg, kind = failed.length ? "err" : "ok";
+    if (!failed.length){
+      msg = multi
+        ? "خلص: اترفع " + done.length + " ملف. افتح التطبيق واضغط «تحديث المحتوى»."
+        : "اتحفظ ونُشر: " + title + " — افتح التطبيق واضغط «تحديث المحتوى».";
+    } else if (!done.length){
+      msg = "مفيش حاجة اترفعت. اللي فشل: " + failed.map(function(x){ return x.name + " (" + x.why + ")"; }).join("، ");
+    } else {
+      msg = "خلص: " + done.length + " نجح، " + failed.length + " فشل. اللي فشل: " +
+        failed.map(function(x){ return x.name + " (" + x.why + ")"; }).join("، ");
+    }
+    setStatus(status, msg, kind);
+    await refresh();
   }
 
   async function removeItem(it){
@@ -441,8 +505,7 @@
     setStatus($("listStatus"), "بيحذف…");
     try{
       var idx = await loadIndex();
-      var kept = idx.data.items.filter(function(x){ return x.id !== it.id; });
-      idx.data.items = kept;
+      idx.data.items = idx.data.items.filter(function(x){ return x.id !== it.id; });
       await ghPut("content/index.json", b64FromText(JSON.stringify(idx.data, null, 1)),
         "Remove \"" + (it.title || it.id) + "\" from index", idx.sha);
 
