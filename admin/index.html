@@ -277,7 +277,7 @@
       var res = await loadIndex();
       state.items = res.data.items || [];
       renderItems();
-      setStatus($("listStatus"), state.items.length ? "" : "");
+      if ($("listStatus").textContent === "بيحمّل…") setStatus($("listStatus"), "");
     }catch(e){
       setStatus($("listStatus"), e.message, "err");
     }
@@ -401,7 +401,7 @@
         } else { throw e; }
       }
 
-      setStatus(status, "اتحفظ ونُشر: " + title, "ok");
+      setStatus(status, "اتحفظ ونُشر: " + title + " — افتح التطبيق واضغط «تحديث المحتوى».", "ok");
       $("title").value = "";
       $("file").value = "";
       state.file = null;
@@ -435,8 +435,8 @@
           await ghDelete("content/" + rel, "Delete " + rel, meta.sha);
         }catch(e){ /* الملف ممكن يكون متشال قبل كده */ }
       }
-      setStatus($("listStatus"), "اتحذف.", "ok");
       await refresh();
+      setStatus($("listStatus"), "اتحذف من التطبيق.", "ok");
     }catch(e){
       setStatus($("listStatus"), e.message || "حصل خطأ.", "err");
     }finally{
