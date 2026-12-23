@@ -208,7 +208,7 @@
     if (status === 403) return "التوكن مش معاه صلاحية الكتابة على المحتوى (Contents: Read and write).";
     if (status === 404) return "مش لاقي المستودع. اتأكد إن التوكن لحساب awradapp ومختار عليه awrad-download.";
     if (status === 409) return "حصل تعارض في ملف الفهرس. جرّب تاني.";
-    if (status === 422) return "جيت هاب رفض الملف (ممكن يكون كبير أوي أو الاسم مش مناسب).";
+    if (status === 422) return "الملف مرفوض من جيت هاب";
     return "جيت هاب رفض العملية (" + status + ")";
   }
 
