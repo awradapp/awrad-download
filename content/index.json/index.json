@@ -1,7 +1,0 @@
-{
-  "version": 1,
-  "items": [
-    {"id": "t1", "type": "poem", "title": "قصيدة تجريبية ١", "file": "content/t1.txt", "bytes": 0},
-    {"id": "t2", "type": "poem", "title": "قصيدة تجريبية ٢", "file": "content/t2.txt", "bytes": 0}
-  ]
-}
