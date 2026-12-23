@@ -121,6 +121,10 @@
       <input type="text" id="title" placeholder="اكتب اسم العنصر" autocomplete="off">
     </div>
 
+    <label for="album">الألبوم (اختياري)</label>
+    <input type="text" id="album" list="albums" placeholder="بدون ألبوم" autocomplete="off">
+    <datalist id="albums"></datalist>
+
     <button class="btn" type="button" id="saveBtn">حفظ ونشر</button>
     <div class="status" id="status"></div>
   </section>
@@ -293,6 +297,23 @@
     return d;
   }
 
+  function renderAlbums(){
+    var dl = $("albums");
+    if (!dl) return;
+    var seen = {}, list = [];
+    state.items.forEach(function(it){
+      var a = (it.album || "").trim();
+      if (a && !seen[a]){ seen[a] = 1; list.push(a); }
+    });
+    list.sort();
+    dl.innerHTML = "";
+    list.forEach(function(a){
+      var o = document.createElement("option");
+      o.value = a;
+      dl.appendChild(o);
+    });
+  }
+
   function renderItems(){
     var ul = $("items");
     ul.innerHTML = "";
@@ -309,7 +330,7 @@
       t.textContent = it.title || it.id || "(بدون عنوان)";
       var m = document.createElement("div");
       m.className = "meta";
-      m.textContent = (TYPE_LABEL[it.type] || it.type) + (it.bytes ? " · " + bytes(it.bytes) : "");
+      m.textContent = (TYPE_LABEL[it.type] || it.type) + (it.bytes ? " · " + bytes(it.bytes) : "") + (it.album ? " · " + it.album : "");
       box.appendChild(t); box.appendChild(m);
       var edit = document.createElement("button");
       edit.className = "edit";
@@ -350,6 +371,13 @@
       sel.appendChild(o);
     });
 
+    var albumInput = document.createElement("input");
+    albumInput.type = "text";
+    albumInput.className = "edit-type";
+    albumInput.setAttribute("list", "albums");
+    albumInput.value = it.album || "";
+    albumInput.placeholder = "ألبوم (اختياري)";
+
     var actions = document.createElement("div");
     actions.className = "edit-actions";
     var ok = document.createElement("button");
@@ -361,21 +389,27 @@
     cancel.className = "mini";
     cancel.textContent = "إلغاء";
     actions.appendChild(ok);
-    actions.appendChild(sel);
     actions.appendChild(cancel);
 
+    var row2 = document.createElement("div");
+    row2.className = "edit-actions";
+    row2.appendChild(sel);
+    row2.appendChild(albumInput);
+
     li.appendChild(input);
+    li.appendChild(row2);
     li.appendChild(actions);
 
-    ok.addEventListener("click", function(){ saveEdit(it, input.value, sel.value); });
+    ok.addEventListener("click", function(){ saveEdit(it, input.value, sel.value, albumInput.value); });
     cancel.addEventListener("click", function(){ renderItems(); });
     input.focus();
   }
 
-  async function saveEdit(it, newTitle, newType){
+  async function saveEdit(it, newTitle, newType, newAlbum){
     if (state.busy) return;
     var status = $("listStatus");
     var title = (newTitle || "").trim();
+    var album = (newAlbum || "").trim();
     if (!token()){ setStatus(status, "محتاج التوكن الأول عشان تعدّل.", "err"); return; }
     if (!title){ setStatus(status, "اكتب الاسم الأول.", "err"); return; }
     state.busy = true;
@@ -384,7 +418,12 @@
       var idx = await loadIndex();
       var found = false;
       idx.data.items.forEach(function(x){
-        if (x.id === it.id){ x.title = title; if (newType) x.type = newType; found = true; }
+        if (x.id === it.id){
+          x.title = title;
+          if (newType) x.type = newType;
+          if (album) x.album = album; else delete x.album;
+          found = true;
+        }
       });
       if (!found) throw new Error("العنصر مش موجود في الفهرس");
       await ghPut("content/index.json", b64FromText(JSON.stringify(idx.data, null, 1)),
@@ -406,6 +445,7 @@
       var res = await loadIndex();
       state.items = res.data.items || [];
       renderItems();
+      renderAlbums();
       if ($("listStatus").textContent === "بيحمّل…") setStatus($("listStatus"), "");
     }catch(e){
       setStatus($("listStatus"), friendlyError(e), "err");
@@ -506,11 +546,12 @@
   function setBusyUI(on){
     $("saveBtn").disabled = on;
     $("title").disabled = on;
+    $("album").disabled = on;
     $("pickBtn").disabled = on;
     Array.prototype.forEach.call(document.querySelectorAll(".chip"), function(c){ c.disabled = on; });
   }
 
-  async function uploadOne(file, title, type){
+  async function uploadOne(file, title, type, album){
     var name = file.name;
     var ext = extOf(name);
     var raw = await readBytes(file);
@@ -529,10 +570,13 @@
     var outName = type + "-" + id + outExt;
     var path = "content/" + outName;
 
+    var item = { id:id, type:type, title:title, file:path, bytes: file.size };
+    if (album) item.album = album;
+
     await ghPut(path, payloadB64, "Add " + outName, null);
 
     var idx = await loadIndex();
-    idx.data.items.push({ id:id, type:type, title:title, file:path, bytes: file.size });
+    idx.data.items.push(Object.assign({}, item));
     idx.data.version = idx.data.version || 1;
     try{
       await ghPut("content/index.json", b64FromText(JSON.stringify(idx.data, null, 1)),
@@ -540,7 +584,7 @@
     }catch(e){
       if (/تعارض/.test(e.message)){
         var idx2 = await loadIndex();
-        idx2.data.items.push({ id:id, type:type, title:title, file:path, bytes: file.size });
+        idx2.data.items.push(Object.assign({}, item));
         await ghPut("content/index.json", b64FromText(JSON.stringify(idx2.data, null, 1)),
           "Add \"" + title + "\" to index", idx2.sha);
       } else { throw e; }
@@ -555,6 +599,7 @@
     var files = state.files.slice();
     var multi = files.length > 1;
     var title = $("title").value.trim();
+    var album = $("album").value.trim();
 
     if (!token()){ setStatus(status, "محتاج تحط التوكن الأول في الإعداد.", "err"); $("setup").open = true; return; }
     if (!files.length){ setStatus(status, "اختار الملف الأول.", "err"); return; }
@@ -578,7 +623,7 @@
           continue;
         }
         try{
-          await uploadOne(f, t, type);
+          await uploadOne(f, t, type, album);
           done.push(f.name);
         }catch(e){
           console.error(e);
