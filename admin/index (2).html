@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f7a4d">
+<title>لوحة المحتوى — أوراد</title>
+<style>
+  :root{
+    --bg:#f6f4ee; --card:#fff; --ink:#1c1c1e; --muted:#71717a;
+    --line:#e6e2d8; --gold:#b58b3a; --green:#1f7a4d; --green-ink:#fff;
+    --danger:#b3261e; --chip:#f0ece1;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#141416; --card:#1d1d20; --ink:#f2f2f4; --muted:#a1a1aa;
+      --line:#2c2c31; --chip:#26262b; --gold:#d6b26a; --green:#2a9663; }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI",Tahoma,"Noto Naskh Arabic",sans-serif;
+    font-size:16px; line-height:1.55; padding:14px 12px 40px;
+    -webkit-text-size-adjust:100%;
+  }
+  .wrap{max-width:520px;margin:0 auto}
+  header{display:flex;align-items:baseline;gap:8px;margin:4px 2px 14px}
+  .brand{color:var(--gold);font-weight:700;font-size:20px;letter-spacing:.5px}
+  header h1{font-size:17px;font-weight:600;margin:0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+  .card h2{font-size:15px;margin:0 0 10px;font-weight:600;color:var(--muted)}
+  label{display:block;font-size:13px;color:var(--muted);margin:10px 0 6px}
+  label:first-of-type{margin-top:0}
+  input[type=text]{
+    width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;
+    background:var(--bg);color:var(--ink);font-size:16px;font-family:inherit;
+  }
+  input[type=text]:focus{outline:2px solid var(--gold);outline-offset:1px}
+  .chips{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+  .chip{
+    padding:9px 2px;border:1px solid var(--line);border-radius:10px;background:var(--chip);
+    color:var(--ink);font-size:13px;font-family:inherit;cursor:pointer;text-align:center;
+  }
+  .chip[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#fff;font-weight:600}
+  .chip:disabled{opacity:.45;cursor:default}
+  .file-btn:disabled{opacity:.45;cursor:default}
+  input[type=text]:disabled{opacity:.6}
+  .file-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .file-btn{
+    padding:10px 14px;border:1px dashed var(--gold);border-radius:10px;background:transparent;
+    color:var(--gold);font-size:15px;font-family:inherit;cursor:pointer;font-weight:600;
+  }
+  .file-name{font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .btn{
+    width:100%;padding:13px;border:0;border-radius:11px;background:var(--green);color:var(--green-ink);
+    font-size:16px;font-weight:600;font-family:inherit;cursor:pointer;margin-top:14px;
+  }
+  .btn:disabled{opacity:.55;cursor:default}
+  .btn.ghost{background:transparent;color:var(--green);border:1px solid var(--line);font-weight:500;margin-top:10px}
+  .status{margin-top:10px;font-size:14px;min-height:20px}
+  .status.ok{color:var(--green)} .status.err{color:var(--danger)}
+  details summary{cursor:pointer;font-size:15px;font-weight:600;color:var(--muted);list-style:none}
+  details summary::-webkit-details-marker{display:none}
+  details summary::after{content:" ▾";color:var(--gold)}
+  details[open] summary::after{content:" ▴"}
+  .hint{font-size:13px;color:var(--muted);margin:8px 0 0}
+  ol.steps{margin:8px 0 0;padding-inline-start:18px;font-size:13.5px;color:var(--muted)}
+  ol.steps li{margin-bottom:4px}
+  a{color:var(--gold)}
+  .items{list-style:none;margin:0;padding:0}
+  .items li{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+  .items li:last-child{border-bottom:0}
+  .items .t{flex:1;min-width:0}
+  .items .title{font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .items .meta{font-size:12px;color:var(--muted)}
+  .del{background:transparent;border:0;color:var(--danger);font-size:20px;line-height:1;padding:6px 8px;cursor:pointer;font-family:inherit}
+  .empty{font-size:14px;color:var(--muted);padding:6px 0}
+  .who{font-size:13px;color:var(--green);margin-top:8px}
+  footer{text-align:center;font-size:12px;color:var(--muted);margin-top:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <span class="brand">أوراد</span>
+    <h1>لوحة المحتوى</h1>
+  </header>
+
+  <section class="card">
+    <h2>إضافة عنصر</h2>
+
+    <label>النوع</label>
+    <div class="chips" id="chips">
+      <button class="chip" type="button" data-type="poem"  aria-pressed="true">نص</button>
+      <button class="chip" type="button" data-type="image" aria-pressed="false">صورة</button>
+      <button class="chip" type="button" data-type="audio" aria-pressed="false">صوت</button>
+      <button class="chip" type="button" data-type="video" aria-pressed="false">فيديو</button>
+      <button class="chip" type="button" data-type="book"  aria-pressed="false">كتاب</button>
+    </div>
+
+    <label>الملف</label>
+    <div class="file-row">
+      <button class="file-btn" type="button" id="pickBtn">اختيار ملف</button>
+      <span class="file-name" id="fileName">مفيش ملف مختار</span>
+      <input type="file" id="file" hidden>
+    </div>
+
+    <label for="title">العنوان</label>
+    <input type="text" id="title" placeholder="اكتب اسم العنصر" autocomplete="off">
+
+    <button class="btn" type="button" id="saveBtn">حفظ ونشر</button>
+    <div class="status" id="status"></div>
+  </section>
+
+  <section class="card">
+    <details id="setup" open>
+      <summary>الإعداد</summary>
+      <div id="tokenState"></div>
+      <div id="tokenForm">
+        <label for="token">توكن جيت هاب</label>
+        <input type="text" id="token" placeholder="github_pat_..." autocomplete="off" spellcheck="false" dir="ltr">
+        <button class="btn" type="button" id="saveToken">حفظ التوكن</button>
+        <ol class="steps">
+          <li>افتح <a href="https://github.com/settings/tokens?type=beta" target="_blank" rel="noopener">صفحة التوكنات</a> وسجّل دخول بحساب <b>awradapp</b>.</li>
+          <li>Generate new token → Repository access: <b>Only select repositories</b> → <b>awrad-download</b>.</li>
+          <li>Permissions → Contents: <b>Read and write</b>. Expiration: اللي تحبه.</li>
+          <li>Generate token → انسخه والصقه هنا مرة واحدة.</li>
+        </ol>
+        <p class="hint">التوكن بيتخزن في المتصفح ده بس على جهازك، ومش بيروح للمستودع ولا لأي سيرفر.</p>
+      </div>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2>العناصر المنشورة</h2>
+    <ul class="items" id="items"><li class="empty">بيحمّل…</li></ul>
+    <button class="btn ghost" type="button" id="reloadBtn">تحديث القائمة</button>
+    <div class="status" id="listStatus"></div>
+  </section>
+
+  <footer>المستودع: <a href="https://github.com/awradapp/awrad-download" target="_blank" rel="noopener">awradapp/awrad-download</a></footer>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var REPO = "awradapp/awrad-download";
+  var BRANCH = "main";
+  var API = "https://api.github.com";
+  var TOKEN_KEY = "awrad_token";
+
+  var TYPE_LABEL = { poem:"نص", image:"صورة", audio:"صوت", video:"فيديو", book:"كتاب" };
+  var DEFAULT_EXT = { poem:".txt", image:".jpg", audio:".mp3", video:".mp4", book:".json" };
+  var ACCEPT = {
+    poem:"text/plain,.txt",
+    image:"image/*",
+    audio:"audio/*",
+    video:"video/*",
+    book:".txt,.json,text/plain,application/json"
+  };
+  var BIG_WARN = 25 * 1024 * 1024;
+  var MAX_SIZE = 40 * 1024 * 1024;
+
+  var state = { type:"poem", file:null, token:"", items:[], busy:false };
+  var $ = function(id){ return document.getElementById(id); };
+
+  function token(){ return localStorage.getItem(TOKEN_KEY) || ""; }
+  function headers(){
+    var h = { "Accept":"application/vnd.github+json" };
+    if (token()) h["Authorization"] = "Bearer " + token();
+    return h;
+  }
+
+  function setStatus(el, msg, kind){
+    el.textContent = msg || "";
+    el.className = "status" + (kind ? " " + kind : "");
+  }
+
+  function bytes(n){
+    if (!n && n !== 0) return "";
+    if (n < 1024) return n + " بايت";
+    if (n < 1024*1024) return (n/1024).toFixed(0) + " كيلو";
+    return (n/1024/1024).toFixed(1) + " ميجا";
+  }
+
+  function b64FromBytes(u8){
+    var s = "", chunk = 0x8000;
+    for (var i = 0; i < u8.length; i += chunk){
+      s += String.fromCharCode.apply(null, u8.subarray(i, i + chunk));
+    }
+    return btoa(s);
+  }
+  function b64FromText(str){
+    return b64FromBytes(new TextEncoder().encode(str));
+  }
+  function textFromB64(b64){
+    var bin = atob(b64.replace(/\s/g, ""));
+    var u8 = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(u8);
+  }
+
+  function apiError(status, body){
+    if (status === 401) return "التوكن مش صالح أو منتهي. اعمل توكن جديد وحطه في الإعداد.";
+    if (status === 403) return "التوكن مش معاه صلاحية الكتابة على المحتوى (Contents: Read and write).";
+    if (status === 404) return "مش لاقي المستودع. اتأكد إن التوكن لحساب awradapp ومختار عليه awrad-download.";
+    if (status === 409) return "حصل تعارض في ملف الفهرس. جرّب تاني.";
+    if (status === 422) return "جيت هاب رفض الملف (ممكن يكون كبير أوي أو الاسم مش مناسب).";
+    return "خطأ من جيت هاب (" + status + ")" + (body ? ": " + String(body).slice(0,120) : "");
+  }
+
+  async function ghGet(path){
+    var r = await fetch(API + "/repos/" + REPO + "/contents/" + path + "?ref=" + BRANCH, {
+      headers: headers(), cache:"no-store"
+    });
+    if (!r.ok) throw new Error(apiError(r.status, await r.text()));
+    return r.json();
+  }
+
+  async function ghPut(path, contentB64, message, sha){
+    var body = { message: message, content: contentB64, branch: BRANCH };
+    if (sha) body.sha = sha;
+    var r = await fetch(API + "/repos/" + REPO + "/contents/" + path, {
+      method:"PUT",
+      headers: Object.assign({"Content-Type":"application/json"}, headers()),
+      body: JSON.stringify(body)
+    });
+    if (!r.ok) throw new Error(apiError(r.status, await r.text()));
+    return r.json();
+  }
+
+  async function ghDelete(path, message, sha){
+    var r = await fetch(API + "/repos/" + REPO + "/contents/" + path, {
+      method:"DELETE",
+      headers: Object.assign({"Content-Type":"application/json"}, headers()),
+      body: JSON.stringify({ message: message, sha: sha, branch: BRANCH })
+    });
+    if (!r.ok && r.status !== 404) throw new Error(apiError(r.status, await r.text()));
+    return true;
+  }
+
+  async function loadIndex(){
+    var j = await ghGet("content/index.json");
+    var data;
+    try { data = JSON.parse(textFromB64(j.content || "")); }
+    catch(e){ throw new Error("ملف الفهرس مش مقروء."); }
+    if (!data.items) data.items = [];
+    return { sha: j.sha, data: data };
+  }
+
+  function renderItems(){
+    var ul = $("items");
+    ul.innerHTML = "";
+    if (!state.items.length){
+      ul.innerHTML = '<li class="empty">مفيش عناصر لسه.</li>';
+      return;
+    }
+    state.items.forEach(function(it){
+      var li = document.createElement("li");
+      var box = document.createElement("div");
+      box.className = "t";
+      var t = document.createElement("div");
+      t.className = "title";
+      t.textContent = it.title || it.id || "(بدون عنوان)";
+      var m = document.createElement("div");
+      m.className = "meta";
+      m.textContent = (TYPE_LABEL[it.type] || it.type) + (it.bytes ? " · " + bytes(it.bytes) : "");
+      box.appendChild(t); box.appendChild(m);
+      var del = document.createElement("button");
+      del.className = "del";
+      del.type = "button";
+      del.title = "حذف";
+      del.textContent = "×";
+      del.addEventListener("click", function(){ removeItem(it); });
+      li.appendChild(box); li.appendChild(del);
+      ul.appendChild(li);
+    });
+  }
+
+  async function refresh(){
+    setStatus($("listStatus"), "بيحمّل…");
+    try{
+      var res = await loadIndex();
+      state.items = res.data.items || [];
+      renderItems();
+      if ($("listStatus").textContent === "بيحمّل…") setStatus($("listStatus"), "");
+    }catch(e){
+      console.error(e);
+      setStatus($("listStatus"), friendlyError(e), "err");
+    }
+  }
+
+  function setType(t){
+    if (state.busy) return;
+    state.type = t;
+    Array.prototype.forEach.call(document.querySelectorAll(".chip"), function(c){
+      c.setAttribute("aria-pressed", String(c.dataset.type === t));
+    });
+    $("file").setAttribute("accept", ACCEPT[t] || "");
+    $("file").value = "";
+    state.file = null;
+    $("fileName").textContent = "مفيش ملف مختار";
+    var ph = { poem:"اسم القصيدة أو النص", image:"اسم الصورة", audio:"اسم التسجيل", video:"اسم الفيديو", book:"اسم الكتاب" }[t];
+    $("title").placeholder = ph || "اكتب اسم العنصر";
+  }
+
+  function pickFile(){
+    $("file").click();
+  }
+
+  function onFile(){
+    var f = $("file").files && $("file").files[0];
+    state.file = f || null;
+    $("fileName").textContent = f ? (f.name + " · " + bytes(f.size)) : "مفيش ملف مختار";
+    if (f && f.size > BIG_WARN){
+      setStatus($("status"), "الملف كبير (" + bytes(f.size) + ") — الرفع ممكن ياخد وقت. الأفضل على Wi-Fi.");
+    }
+  }
+
+  async function readBytes(file){
+    return new Promise(function(res, rej){
+      var fr = new FileReader();
+      fr.onload = function(){ res(new Uint8Array(fr.result)); };
+      fr.onerror = function(){ rej(new Error("مش قادر أقرأ الملف.")); };
+      fr.readAsArrayBuffer(file);
+    });
+  }
+
+  function extOf(name){
+    var i = name.lastIndexOf(".");
+    return i > 0 ? name.slice(i).toLowerCase() : "";
+  }
+
+  function makeId(type){
+    return type.charAt(0) + Date.now().toString(36) + Math.random().toString(36).slice(2,5);
+  }
+
+  function textToBook(text, title){
+    var lines = text.replace(/\r/g, "").split("\n");
+    var sections = [], cur = { name:"", lines:[] };
+    lines.forEach(function(raw){
+      var line = raw.trim();
+      if (line.charAt(0) === "#"){
+        if (cur.lines.length || cur.name) sections.push(cur);
+        cur = { name: line.replace(/^#+\s*/, ""), lines: [] };
+      } else if (line){
+        cur.lines.push(line);
+      }
+    });
+    sections.push(cur);
+    sections = sections.filter(function(s){ return s.lines.length || s.name; });
+    if (!sections.length) sections = [{ name: title, lines: [] }];
+    if (!sections[0].name) sections[0].name = title;
+    return { title: title, author:"", note:"", sections: sections };
+  }
+
+  function friendlyError(e){
+    var m = (e && e.message) ? String(e.message) : "";
+    if (/^(التوكن|محتاج|اختار|اكتب|الملف أكبر|مش لاقي|حصل تعارض|جيت هاب رفض|ملف الفهرس)/.test(m)) return m;
+    if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) return "النت قطع أو السيرفر مش رادّ. جرّب تاني.";
+    return "حصل خطأ غير متوقع. جرّب تاني.";
+  }
+
+  function setBusyUI(on){
+    $("saveBtn").disabled = on;
+    $("title").disabled = on;
+    $("pickBtn").disabled = on;
+    Array.prototype.forEach.call(document.querySelectorAll(".chip"), function(c){ c.disabled = on; });
+  }
+
+  async function save(){
+    if (state.busy) return;
+    var status = $("status");
+    var title = $("title").value.trim();
+    var type = state.type;
+    var file = state.file;
+
+    if (!token()){ setStatus(status, "محتاج تحط التوكن الأول في الإعداد.", "err"); $("setup").open = true; return; }
+    if (!file || !file.size){ setStatus(status, "اختار الملف الأول.", "err"); return; }
+    if (!title){ setStatus(status, "اكتب العنوان.", "err"); return; }
+    if (file.size > MAX_SIZE){ setStatus(status, "الملف أكبر من ٤٠ ميجا. صغّره الأول.", "err"); return; }
+
+    state.busy = true;
+    setBusyUI(true);
+    setStatus(status, "بيتم الرفع… ما تقفلش الصفحة.");
+
+    try{
+      var name = file.name;
+      var ext = extOf(name);
+      var raw = await readBytes(file);
+      var payloadB64, outName, outExt;
+
+      if (type === "book" && ext !== ".json"){
+        var text = new TextDecoder().decode(raw);
+        var bookJson = textToBook(text, title);
+        payloadB64 = b64FromText(JSON.stringify(bookJson, null, 1));
+        outExt = ".json";
+      } else {
+        payloadB64 = b64FromBytes(raw);
+        outExt = ext || DEFAULT_EXT[type];
+      }
+
+      var id = makeId(type);
+      outName = type + "-" + id + outExt;
+      var path = "content/" + outName;
+
+      await ghPut(path, payloadB64, "Add " + outName, null);
+
+      setStatus(status, "بيحدّث الفهرس… ما تقفلش الصفحة.");
+      var idx = await loadIndex();
+      idx.data.items.push({
+        id: id, type: type, title: title, file: path,
+        bytes: type === "book" && ext !== ".json" ? payloadB64.length * 0.75 : file.size
+      });
+      idx.data.items[idx.data.items.length - 1].bytes = Math.round(idx.data.items[idx.data.items.length - 1].bytes);
+      idx.data.version = idx.data.version || 1;
+
+      try{
+        await ghPut("content/index.json", b64FromText(JSON.stringify(idx.data, null, 1)),
+          "Add \"" + title + "\" to index", idx.sha);
+      }catch(e){
+        if (/تعارض/.test(e.message)){
+          var idx2 = await loadIndex();
+          idx2.data.items.push({ id:id, type:type, title:title, file:path, bytes: file.size });
+          await ghPut("content/index.json", b64FromText(JSON.stringify(idx2.data, null, 1)),
+            "Add \"" + title + "\" to index", idx2.sha);
+        } else { throw e; }
+      }
+
+      setStatus(status, "اتحفظ ونُشر: " + title + " — افتح التطبيق واضغط «تحديث المحتوى».", "ok");
+      $("title").value = "";
+      $("file").value = "";
+      state.file = null;
+      $("fileName").textContent = "مفيش ملف مختار";
+      await refresh();
+    }catch(e){
+      console.error(e);
+      setStatus(status, friendlyError(e), "err");
+    }finally{
+      state.busy = false;
+      setBusyUI(false);
+      $("saveBtn").disabled = false;
+    }
+  }
+
+  async function removeItem(it){
+    if (state.busy) return;
+    if (!token()){ setStatus($("listStatus"), "محتاج التوكن الأول عشان تحذف.", "err"); return; }
+    if (!confirm("تحذف \"" + (it.title || it.id) + "\" من التطبيق؟")) return;
+    state.busy = true;
+    setStatus($("listStatus"), "بيحذف…");
+    try{
+      var idx = await loadIndex();
+      var kept = idx.data.items.filter(function(x){ return x.id !== it.id; });
+      idx.data.items = kept;
+      await ghPut("content/index.json", b64FromText(JSON.stringify(idx.data, null, 1)),
+        "Remove \"" + (it.title || it.id) + "\" from index", idx.sha);
+
+      if (it.file){
+        var rel = String(it.file).replace(/^content\//, "");
+        try{
+          var meta = await ghGet("content/" + rel);
+          await ghDelete("content/" + rel, "Delete " + rel, meta.sha);
+        }catch(e){ /* الملف ممكن يكون متشال قبل كده */ }
+      }
+      await refresh();
+      setStatus($("listStatus"), "اتحذف من التطبيق.", "ok");
+    }catch(e){
+      console.error(e);
+      setStatus($("listStatus"), friendlyError(e), "err");
+    }finally{
+      state.busy = false;
+    }
+  }
+
+  function renderTokenState(){
+    var box = $("tokenState"), form = $("tokenForm");
+    if (token()){
+      form.style.display = "none";
+      box.innerHTML = '<div class="who">التوكن محفوظ على الجهاز ده.</div>';
+      var b = document.createElement("button");
+      b.className = "btn ghost";
+      b.type = "button";
+      b.textContent = "تغيير التوكن";
+      b.addEventListener("click", function(){
+        form.style.display = "block";
+        $("token").value = "";
+      });
+      box.appendChild(b);
+    } else {
+      form.style.display = "block";
+      box.innerHTML = "";
+    }
+  }
+
+  async function saveToken(){
+    var v = $("token").value.trim();
+    if (!v){ setStatus($("status"), "الصق التوكن الأول.", "err"); return; }
+    localStorage.setItem(TOKEN_KEY, v);
+    setStatus($("status"), "بيتأكد من التوكن…");
+    try{
+      var r = await fetch(API + "/user", { headers: headers(), cache:"no-store" });
+      if (!r.ok) throw new Error(apiError(r.status));
+      var u = await r.json();
+      renderTokenState();
+      setStatus($("status"), "تم. التوكن شغال على حساب @" + u.login, "ok");
+      await refresh();
+    }catch(e){
+      localStorage.removeItem(TOKEN_KEY);
+      setStatus($("status"), friendlyError(e), "err");
+    }
+  }
+
+  $("chips").addEventListener("click", function(ev){
+    var b = ev.target.closest(".chip");
+    if (b) setType(b.dataset.type);
+  });
+  $("pickBtn").addEventListener("click", pickFile);
+  $("file").addEventListener("change", onFile);
+  $("saveBtn").addEventListener("click", save);
+  $("reloadBtn").addEventListener("click", refresh);
+  $("saveToken").addEventListener("click", saveToken);
+
+  window.addEventListener("error", function(){
+    var st = $("status");
+    if (st && !st.textContent) setStatus(st, "حصل خطأ غير متوقع. جرّب تاني.", "err");
+  });
+
+  setType("poem");
+  renderTokenState();
+  refresh();
+})();
+</script>
+</body>
+</html>
