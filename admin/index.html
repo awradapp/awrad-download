@@ -36,10 +36,10 @@
     background:var(--bg);color:var(--ink);font-size:16px;font-family:inherit;
   }
   input[type=text]:focus{outline:2px solid var(--gold);outline-offset:1px}
-  .chips{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .chips{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
   .chip{
-    padding:9px 4px;border:1px solid var(--line);border-radius:10px;background:var(--chip);
-    color:var(--ink);font-size:14px;font-family:inherit;cursor:pointer;text-align:center;
+    padding:9px 2px;border:1px solid var(--line);border-radius:10px;background:var(--chip);
+    color:var(--ink);font-size:13px;font-family:inherit;cursor:pointer;text-align:center;
   }
   .chip[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#fff;font-weight:600}
   .file-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -92,6 +92,7 @@
       <button class="chip" type="button" data-type="poem"  aria-pressed="true">نص</button>
       <button class="chip" type="button" data-type="image" aria-pressed="false">صورة</button>
       <button class="chip" type="button" data-type="audio" aria-pressed="false">صوت</button>
+      <button class="chip" type="button" data-type="video" aria-pressed="false">فيديو</button>
       <button class="chip" type="button" data-type="book"  aria-pressed="false">كتاب</button>
     </div>
 
@@ -146,14 +147,17 @@
   var API = "https://api.github.com";
   var TOKEN_KEY = "awrad_token";
 
-  var TYPE_LABEL = { poem:"نص", image:"صورة", audio:"صوت", book:"كتاب" };
-  var DEFAULT_EXT = { poem:".txt", image:".jpg", audio:".mp3", book:".json" };
+  var TYPE_LABEL = { poem:"نص", image:"صورة", audio:"صوت", video:"فيديو", book:"كتاب" };
+  var DEFAULT_EXT = { poem:".txt", image:".jpg", audio:".mp3", video:".mp4", book:".json" };
   var ACCEPT = {
     poem:"text/plain,.txt",
     image:"image/*",
     audio:"audio/*",
+    video:"video/*",
     book:".txt,.json,text/plain,application/json"
   };
+  var BIG_WARN = 25 * 1024 * 1024;
+  var MAX_SIZE = 40 * 1024 * 1024;
 
   var state = { type:"poem", file:null, token:"", items:[], busy:false };
   var $ = function(id){ return document.getElementById(id); };
@@ -292,7 +296,7 @@
     $("file").value = "";
     state.file = null;
     $("fileName").textContent = "مفيش ملف مختار";
-    var ph = { poem:"اسم القصيدة أو النص", image:"اسم الصورة", audio:"اسم التسجيل", book:"اسم الكتاب" }[t];
+    var ph = { poem:"اسم القصيدة أو النص", image:"اسم الصورة", audio:"اسم التسجيل", video:"اسم الفيديو", book:"اسم الكتاب" }[t];
     $("title").placeholder = ph || "اكتب اسم العنصر";
   }
 
@@ -304,6 +308,9 @@
     var f = $("file").files && $("file").files[0];
     state.file = f || null;
     $("fileName").textContent = f ? (f.name + " · " + bytes(f.size)) : "مفيش ملف مختار";
+    if (f && f.size > BIG_WARN){
+      setStatus($("status"), "الملف كبير (" + bytes(f.size) + ") — الرفع ممكن ياخد وقت. الأفضل على Wi-Fi.");
+    }
   }
 
   async function readBytes(file){
@@ -352,7 +359,7 @@
     if (!token()){ setStatus(status, "محتاج تحط التوكن الأول في الإعداد.", "err"); $("setup").open = true; return; }
     if (!state.file){ setStatus(status, "اختار ملف الأول.", "err"); return; }
     if (!title){ setStatus(status, "اكتب العنوان.", "err"); return; }
-    if (state.file.size > 40 * 1024 * 1024){ setStatus(status, "الملف أكبر من ٤٠ ميجا. صغّره الأول.", "err"); return; }
+    if (state.file.size > MAX_SIZE){ setStatus(status, "الملف أكبر من ٤٠ ميجا. صغّره الأول.", "err"); return; }
 
     state.busy = true;
     $("saveBtn").disabled = true;
