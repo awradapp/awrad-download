@@ -8,12 +8,6 @@
    "file": "content/elbadawy.jpg"
   },
   {
-   "id": "a1",
-   "type": "audio",
-   "title": "تسجيل تجريبي",
-   "file": "content/demo-audio.mp3"
-  },
-  {
    "id": "b1",
    "type": "book",
    "title": "كتاب تجريبي من النت",
