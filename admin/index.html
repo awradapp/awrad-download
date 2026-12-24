@@ -158,6 +158,24 @@
   </section>
 
   <section class="card">
+    <h2>نسخة التطبيق</h2>
+    <div id="versionState"><div class="hint">بيحمّل…</div></div>
+
+    <label for="ver">رقم النسخة</label>
+    <input type="text" id="ver" placeholder="مثال: 1.11.30" dir="ltr" autocomplete="off" spellcheck="false">
+
+    <label>ملف الـAPK</label>
+    <div class="file-row">
+      <button class="file-btn" type="button" id="pickApk">اختيار ملف APK</button>
+      <span class="file-name" id="apkName">مفيش ملف مختار</span>
+      <input type="file" id="apk" accept=".apk,application/vnd.android.package-archive" hidden>
+    </div>
+
+    <button class="btn" type="button" id="publishApk">نشر النسخة</button>
+    <div class="status" id="verStatus"></div>
+  </section>
+
+  <section class="card">
     <h2>العناصر المنشورة</h2>
     <ul class="items" id="items"><li class="empty">بيحمّل…</li></ul>
     <button class="btn ghost" type="button" id="reloadBtn">تحديث القائمة</button>
@@ -175,6 +193,7 @@
   var API = "https://api.github.com";
   var TOKEN_KEY = "awrad_token";
   var RAW = "https://raw.githubusercontent.com/awradapp/awrad-download/main/";
+  var VERSION_PATH = "content/version.json";
   var ICON = {
     audio:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a9 9 0 0 1 0 12"/></svg>',
     video:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5l5 2.5-5 2.5z" fill="currentColor" stroke="none"/></svg>',
@@ -278,6 +297,15 @@
     });
     if (!r.ok && r.status !== 404) throw new Error(apiError(r.status, await r.text()));
     return true;
+  }
+
+  async function ghGetOptional(path){
+    var r = await fetch(API + "/repos/" + REPO + "/contents/" + path + "?ref=" + BRANCH, {
+      headers: headers(), cache:"no-store"
+    });
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(apiError(r.status, await r.text()));
+    return r.json();
   }
 
   async function loadIndex(){
@@ -448,6 +476,92 @@
     }
   }
 
+  function fmtDate(iso){
+    try{
+      var d = new Date(iso);
+      if (isNaN(d.getTime())) return "";
+      return d.toLocaleDateString("ar-EG", { day:"numeric", month:"long", year:"numeric" });
+    }catch(e){ return ""; }
+  }
+
+  async function refreshVersion(){
+    var box = $("versionState");
+    if (!box) return;
+    try{
+      var j = await ghGetOptional(VERSION_PATH);
+      if (!j){ box.innerHTML = '<div class="hint">مفيش نسخة منشورة لسه.</div>'; return; }
+      var v = {};
+      try{ v = JSON.parse(textFromB64(j.content || "{}")); }catch(e){ v = {}; }
+      box.innerHTML = "";
+      var line = document.createElement("div");
+      line.className = "who";
+      line.textContent = "المنشور دلوقتي: " + (v.version || "?") +
+        (v.size ? " · " + bytes(v.size) : "") +
+        (v.date ? " · " + fmtDate(v.date) : "");
+      box.appendChild(line);
+      if (v.url){
+        var a = document.createElement("a");
+        a.href = v.url;
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.textContent = "لينك التحميل";
+        a.style.fontSize = "13px";
+        box.appendChild(a);
+      }
+    }catch(e){
+      box.innerHTML = '<div class="hint">' + friendlyError(e) + '</div>';
+    }
+  }
+
+  async function publishVersion(){
+    if (state.busy) return;
+    var status = $("verStatus");
+    var ver = $("ver").value.trim();
+    var apk = ($("apk").files && $("apk").files[0]) || null;
+
+    if (!token()){ setStatus(status, "محتاج تحط التوكن الأول في الإعداد.", "err"); $("setup").open = true; return; }
+    if (!apk){ setStatus(status, "اختار ملف الـAPK الأول.", "err"); return; }
+    if (!ver){ setStatus(status, "اكتب رقم النسخة.", "err"); return; }
+    if (apk.size > MAX_SIZE){ setStatus(status, "الملف أكبر من ٤٠ ميجا. صغّره الأول.", "err"); return; }
+
+    state.busy = true;
+    setBusyUI(true);
+    try{
+      var safe = ver.replace(/[^0-9A-Za-z._-]/g, "");
+      var name = "awrad-" + (safe || Date.now().toString(36)) + ".apk";
+      var path = "content/" + name;
+
+      setStatus(status, "بيرفع الـAPK… ما تقفلش الصفحة.");
+      var raw = await readBytes(apk);
+      var existing = await ghGetOptional(path);
+      await ghPut(path, b64FromBytes(raw), "Publish APK " + name, existing ? existing.sha : null);
+
+      setStatus(status, "بينشر رقم النسخة… ما تقفلش الصفحة.");
+      var vj = await ghGetOptional(VERSION_PATH);
+      var data = {
+        version: ver,
+        file: path,
+        url: RAW + path,
+        size: apk.size,
+        date: new Date().toISOString()
+      };
+      await ghPut(VERSION_PATH, b64FromText(JSON.stringify(data, null, 1)),
+        "Publish version " + ver, vj ? vj.sha : null);
+
+      setStatus(status, "اتنشرت النسخة " + ver + " — التطبيق هيقول للمستخدم إن فيه تحديث.", "ok");
+      $("ver").value = "";
+      $("apk").value = "";
+      $("apkName").textContent = "مفيش ملف مختار";
+      await refreshVersion();
+    }catch(e){
+      console.error(e);
+      setStatus(status, friendlyError(e), "err");
+    }finally{
+      state.busy = false;
+      setBusyUI(false);
+    }
+  }
+
   async function refresh(){
     if ($("listStatus").textContent === "") setStatus($("listStatus"), "بيحمّل…");
     try{
@@ -563,6 +677,9 @@
     $("title").disabled = on;
     $("album").disabled = on;
     $("pickBtn").disabled = on;
+    $("ver").disabled = on;
+    $("pickApk").disabled = on;
+    $("publishApk").disabled = on;
     if ($("body")) $("body").disabled = on;
     Array.prototype.forEach.call(document.querySelectorAll(".chip"), function(c){ c.disabled = on; });
   }
@@ -787,6 +904,12 @@
     var b = ev.target.closest(".chip");
     if (b) setType(b.dataset.type);
   });
+  $("pickApk").addEventListener("click", function(){ if (!state.busy) $("apk").click(); });
+  $("apk").addEventListener("change", function(){
+    var f = $("apk").files && $("apk").files[0];
+    $("apkName").textContent = f ? (f.name + " · " + bytes(f.size)) : "مفيش ملف مختار";
+  });
+  $("publishApk").addEventListener("click", publishVersion);
   $("pickBtn").addEventListener("click", pickFile);
   $("file").addEventListener("change", onFile);
   $("saveBtn").addEventListener("click", save);
@@ -801,6 +924,7 @@
   setType("poem");
   renderTokenState();
   refresh();
+  refreshVersion();
 })();
 </script>
 </body>
