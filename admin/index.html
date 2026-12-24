@@ -185,6 +185,7 @@
   <section class="card">
     <h2>العناصر المنشورة</h2>
     <ul class="items" id="items"><li class="empty">بيحمّل…</li></ul>
+    <div class="hint" id="spaceInfo"></div>
     <button class="btn ghost" type="button" id="reloadBtn">تحديث القائمة</button>
     <div class="status" id="listStatus"></div>
   </section>
@@ -220,8 +221,10 @@
   };
   var BIG_WARN = 25 * 1024 * 1024;
   var MAX_SIZE = 40 * 1024 * 1024;
+  var IMG_MAX_W = 1600;      /* أقصى عرض للصورة بعد الضغط */
+  var IMG_QUALITY = 0.82;    /* جودة WebP */
 
-  var state = { type:"poem", files:[], token:"", items:[], busy:false, apkInfo:null };
+  var state = { type:"poem", files:[], token:"", items:[], busy:false, apkInfo:null, repoKB:0 };
   var $ = function(id){ return document.getElementById(id); };
 
   function token(){ return localStorage.getItem(TOKEN_KEY) || ""; }
@@ -607,10 +610,34 @@
       state.items = res.data.items || [];
       renderItems();
       renderAlbums();
+      updateSpace();
       if ($("listStatus").textContent === "بيحمّل…") setStatus($("listStatus"), "");
     }catch(e){
       setStatus($("listStatus"), friendlyError(e), "err");
     }
+  }
+
+  /** المساحة: حجم المستودع على جيت هاب + حجم المحتوى المنشور. */
+  async function updateSpace(){
+    var el = $("spaceInfo");
+    if (!el) return;
+    var tot = 0, n = 0;
+    state.items.forEach(function(it){ if (it.bytes){ tot += it.bytes; n++; } });
+    var txt = n ? ("المحتوى المنشور: " + bytes(tot) + " في " + state.items.length + " عنصر") : "";
+    if (state.repoKB) txt += (txt ? " · " : "") + "المستودع كله: " + bytes(state.repoKB * 1024);
+    el.textContent = txt;
+    try{
+      var r = await fetch(API + "/repos/" + REPO, { headers: headers(), cache:"no-store" });
+      if (r.ok){
+        var j = await r.json();
+        if (j && typeof j.size === "number" && j.size !== state.repoKB){
+          state.repoKB = j.size;
+          var t2 = n ? ("المحتوى المنشور: " + bytes(tot) + " في " + state.items.length + " عنصر") : "";
+          if (t2) t2 += " · ";
+          el.textContent = t2 + "المستودع كله: " + bytes(j.size * 1024);
+        }
+      }
+    }catch(e){}
   }
 
   function renderFileInfo(){
@@ -900,16 +927,54 @@ async function apkReadVersion(file){
     return true;
   }
 
+  /** ضغط الصور: تصغير لأقصى عرض 1600 وتحويل WebP — الحجم بينزل كتير من غير فرق باين. */
+  function compressImage(file){
+    return new Promise(function(res){
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function(){
+        var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+        var scale = Math.min(1, IMG_MAX_W / w);
+        var tw = Math.max(1, Math.round(w * scale)), th = Math.max(1, Math.round(h * scale));
+        var c = document.createElement("canvas");
+        c.width = tw; c.height = th;
+        var ctx = c.getContext("2d");
+        if (ctx.imageSmoothingQuality) ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(img, 0, 0, tw, th);
+        URL.revokeObjectURL(url);
+        try{
+          c.toBlob(function(blob){
+            res(blob ? { blob: blob, w: tw, h: th } : null);
+          }, "image/webp", IMG_QUALITY);
+        }catch(e){ res(null); }
+      };
+      img.onerror = function(){ URL.revokeObjectURL(url); res(null); };
+      img.src = url;
+    });
+  }
+
   async function uploadOne(file, title, type, album){
     var name = file.name;
     var ext = extOf(name);
     var raw = await readBytes(file);
-    var payloadB64, outExt;
+    var payloadB64, outExt, finalBytes = file.size, note = "";
 
     if (type === "book" && ext !== ".json"){
       var text = new TextDecoder().decode(raw);
       payloadB64 = b64FromText(JSON.stringify(textToBook(text, title), null, 1));
       outExt = ".json";
+    } else if (type === "image"){
+      var cmp = await compressImage(file);
+      if (cmp && cmp.blob && cmp.blob.size && cmp.blob.size < file.size){
+        payloadB64 = b64FromBytes(new Uint8Array(await cmp.blob.arrayBuffer()));
+        outExt = ".webp";
+        finalBytes = cmp.blob.size;
+        note = bytes(file.size) + " ← " + bytes(finalBytes) +
+          " (−" + Math.round((1 - finalBytes / file.size) * 100) + "%)";
+      } else {
+        payloadB64 = b64FromBytes(raw);
+        outExt = ext || DEFAULT_EXT[type];
+      }
     } else {
       payloadB64 = b64FromBytes(raw);
       outExt = ext || DEFAULT_EXT[type];
@@ -919,7 +984,7 @@ async function apkReadVersion(file){
     var outName = type + "-" + id + outExt;
     var path = "content/" + outName;
 
-    var item = { id:id, type:type, title:title, file:path, bytes: file.size };
+    var item = { id:id, type:type, title:title, file:path, bytes: finalBytes };
     if (album) item.album = album;
 
     await ghPut(path, payloadB64, "Add " + outName, null);
@@ -938,7 +1003,7 @@ async function apkReadVersion(file){
           "Add \"" + title + "\" to index", idx2.sha);
       } else { throw e; }
     }
-    return true;
+    return note;
   }
 
   async function save(){
@@ -980,7 +1045,7 @@ async function apkReadVersion(file){
     state.busy = true;
     setBusyUI(true);
 
-    var done = [], failed = [];
+    var done = [], failed = [], notes = [];
     try{
       for (var i = 0; i < files.length; i++){
         var f = files[i];
@@ -995,8 +1060,9 @@ async function apkReadVersion(file){
           continue;
         }
         try{
-          await uploadOne(f, t, type, album);
+          var note = await uploadOne(f, t, type, album);
           done.push(f.name);
+          if (note) notes.push(note);
         }catch(e){
           console.error(e);
           failed.push({ name: f.name, why: friendlyError(e) });
@@ -1023,6 +1089,7 @@ async function apkReadVersion(file){
       msg = "خلص: " + done.length + " نجح، " + failed.length + " فشل. اللي فشل: " +
         failed.map(function(x){ return x.name + " (" + x.why + ")"; }).join("، ");
     }
+    if (notes.length) msg += " · الضغط: " + notes.join("، ");
     setStatus(status, msg, kind);
     await refresh();
   }
