@@ -161,8 +161,11 @@
     <h2>نسخة التطبيق</h2>
     <div id="versionState"><div class="hint">بيحمّل…</div></div>
 
-    <label for="ver">رقم النسخة</label>
-    <input type="text" id="ver" placeholder="مثال: 1.11.30" dir="ltr" autocomplete="off" spellcheck="false">
+    <label for="vcode">كود النسخة</label>
+    <input type="text" id="vcode" placeholder="84" dir="ltr" inputmode="numeric" autocomplete="off" spellcheck="false">
+
+    <label for="vname">اسم النسخة (اختياري)</label>
+    <input type="text" id="vname" placeholder="1.11.30" dir="ltr" autocomplete="off" spellcheck="false">
 
     <label>ملف الـAPK</label>
     <div class="file-row">
@@ -170,6 +173,9 @@
       <span class="file-name" id="apkName">مفيش ملف مختار</span>
       <input type="file" id="apk" accept=".apk,application/vnd.android.package-archive" hidden>
     </div>
+
+    <label for="vnotes">الجديد في النسخة (اختياري)</label>
+    <input type="text" id="vnotes" placeholder="سطر واحد" autocomplete="off">
 
     <button class="btn" type="button" id="publishApk">نشر النسخة</button>
     <div class="status" id="verStatus"></div>
@@ -494,9 +500,11 @@
     }
     var line = document.createElement("div");
     line.className = "who";
-    line.textContent = "المنشور دلوقتي: " + (v.version || "?") +
-      (v.size ? " · " + bytes(v.size) : "") +
-      (v.date ? " · " + fmtDate(v.date) : "");
+    var code = v.versionCode || v.code;
+    var nm = v.versionName || v.name || v.version || "";
+    line.textContent = "المنشور دلوقتي: " +
+      (nm ? nm : "بدون اسم") +
+      (code ? " · كود " + code : "");
     box.appendChild(line);
     if (v.url){
       var a = document.createElement("a");
@@ -526,40 +534,46 @@
   async function publishVersion(){
     if (state.busy) return;
     var status = $("verStatus");
-    var ver = $("ver").value.trim();
+    var codeRaw = $("vcode").value.trim();
+    var vname = $("vname").value.trim();
+    var vnotes = $("vnotes").value.trim();
     var apk = ($("apk").files && $("apk").files[0]) || null;
 
     if (!token()){ setStatus(status, "محتاج تحط التوكن الأول في الإعداد.", "err"); $("setup").open = true; return; }
     if (!apk){ setStatus(status, "اختار ملف الـAPK الأول.", "err"); return; }
-    if (!ver){ setStatus(status, "اكتب رقم النسخة.", "err"); return; }
+    if (!/^[0-9]+$/.test(codeRaw) || parseInt(codeRaw, 10) <= 0){
+      setStatus(status, "اكتب كود النسخة — رقم صحيح أكبر من صفر.", "err");
+      return;
+    }
+    var code = parseInt(codeRaw, 10);
     if (apk.size > MAX_SIZE){ setStatus(status, "الملف أكبر من ٤٠ ميجا. صغّره الأول.", "err"); return; }
 
     state.busy = true;
     setBusyUI(true);
     try{
-      var safe = ver.replace(/[^0-9A-Za-z._-]/g, "");
-      var name = "awrad-" + (safe || Date.now().toString(36)) + ".apk";
-      var path = "content/" + name;
+      var base = (vname || "v" + code).replace(/[^0-9A-Za-z._-]/g, "") || ("v" + code);
+      var fname = "awrad-" + base + "-b" + code + ".apk";
+      var path = "content/" + fname;
 
       setStatus(status, "بيرفع الـAPK… ما تقفلش الصفحة.");
       var raw = await readBytes(apk);
       var existing = await ghGetOptional(path);
-      await ghPut(path, b64FromBytes(raw), "Publish APK " + name, existing ? existing.sha : null);
+      await ghPut(path, b64FromBytes(raw), "Publish APK " + fname, existing ? existing.sha : null);
 
       setStatus(status, "بينشر رقم النسخة… ما تقفلش الصفحة.");
       var vj = await ghGetOptional(VERSION_PATH);
-      var data = {
-        version: ver,
-        file: path,
-        url: RAW + path,
-        size: apk.size,
-        date: new Date().toISOString()
-      };
-      await ghPut(VERSION_PATH, b64FromText(JSON.stringify(data, null, 1)),
-        "Publish version " + ver, vj ? vj.sha : null);
+      var data = { versionCode: code };
+      if (vname) data.versionName = vname;
+      data.url = RAW + path;
+      if (vnotes) data.notes = vnotes;
 
-      setStatus(status, "اتنشرت النسخة " + ver + " — التطبيق هيقول للمستخدم إن فيه تحديث.", "ok");
-      $("ver").value = "";
+      await ghPut(VERSION_PATH, b64FromText(JSON.stringify(data, null, 1)),
+        "Publish version " + (vname || code), vj ? vj.sha : null);
+
+      setStatus(status, "اتنشرت النسخة " + (vname ? vname + " " : "") + "(كود " + code + ").", "ok");
+      $("vcode").value = "";
+      $("vname").value = "";
+      $("vnotes").value = "";
       $("apk").value = "";
       $("apkName").textContent = "مفيش ملف مختار";
       renderVersion(data);
@@ -687,7 +701,9 @@
     $("title").disabled = on;
     $("album").disabled = on;
     $("pickBtn").disabled = on;
-    $("ver").disabled = on;
+    $("vcode").disabled = on;
+    $("vname").disabled = on;
+    $("vnotes").disabled = on;
     $("pickApk").disabled = on;
     $("publishApk").disabled = on;
     if ($("body")) $("body").disabled = on;
