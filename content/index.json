@@ -2,12 +2,6 @@
  "version": 1,
  "items": [
   {
-   "id": "p1",
-   "type": "image",
-   "title": "صورة سيدي أحمد البدوي",
-   "file": "content/elbadawy.jpg"
-  },
-  {
    "id": "amy025xbnp3u",
    "type": "audio",
    "title": "حضرة شاذلية مدنية",
