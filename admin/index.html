@@ -484,30 +484,40 @@
     }catch(e){ return ""; }
   }
 
+  function renderVersion(v){
+    var box = $("versionState");
+    if (!box) return;
+    box.innerHTML = "";
+    if (!v){
+      box.innerHTML = '<div class="hint">مفيش نسخة منشورة لسه.</div>';
+      return;
+    }
+    var line = document.createElement("div");
+    line.className = "who";
+    line.textContent = "المنشور دلوقتي: " + (v.version || "?") +
+      (v.size ? " · " + bytes(v.size) : "") +
+      (v.date ? " · " + fmtDate(v.date) : "");
+    box.appendChild(line);
+    if (v.url){
+      var a = document.createElement("a");
+      a.href = v.url;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.textContent = "لينك التحميل";
+      a.style.fontSize = "13px";
+      box.appendChild(a);
+    }
+  }
+
   async function refreshVersion(){
     var box = $("versionState");
     if (!box) return;
     try{
       var j = await ghGetOptional(VERSION_PATH);
-      if (!j){ box.innerHTML = '<div class="hint">مفيش نسخة منشورة لسه.</div>'; return; }
+      if (!j){ renderVersion(null); return; }
       var v = {};
       try{ v = JSON.parse(textFromB64(j.content || "{}")); }catch(e){ v = {}; }
-      box.innerHTML = "";
-      var line = document.createElement("div");
-      line.className = "who";
-      line.textContent = "المنشور دلوقتي: " + (v.version || "?") +
-        (v.size ? " · " + bytes(v.size) : "") +
-        (v.date ? " · " + fmtDate(v.date) : "");
-      box.appendChild(line);
-      if (v.url){
-        var a = document.createElement("a");
-        a.href = v.url;
-        a.target = "_blank";
-        a.rel = "noopener";
-        a.textContent = "لينك التحميل";
-        a.style.fontSize = "13px";
-        box.appendChild(a);
-      }
+      renderVersion(v);
     }catch(e){
       box.innerHTML = '<div class="hint">' + friendlyError(e) + '</div>';
     }
@@ -552,7 +562,7 @@
       $("ver").value = "";
       $("apk").value = "";
       $("apkName").textContent = "مفيش ملف مختار";
-      await refreshVersion();
+      renderVersion(data);
     }catch(e){
       console.error(e);
       setStatus(status, friendlyError(e), "err");
