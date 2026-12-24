@@ -36,6 +36,10 @@
     background:var(--bg);color:var(--ink);font-size:16px;font-family:inherit;
   }
   input[type=text]:focus{outline:2px solid var(--gold);outline-offset:1px}
+  textarea{width:100%;box-sizing:border-box;padding:11px 12px;border:1px solid var(--line);border-radius:10px;
+    background:var(--bg);color:var(--ink);font-size:15px;font-family:inherit;line-height:1.9;resize:vertical}
+  textarea:focus{outline:2px solid var(--gold);outline-offset:1px}
+  #bodyWrap{margin-top:4px}
   .chips{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
   .chip{
     padding:9px 2px;border:1px solid var(--line);border-radius:10px;background:var(--chip);
@@ -109,8 +113,8 @@
       <button class="chip" type="button" data-type="book"  aria-pressed="false">كتاب</button>
     </div>
 
-    <label>الملف</label>
-    <div class="file-row">
+    <label id="fileLabel">الملف</label>
+    <div class="file-row" id="fileRow">
       <button class="file-btn" type="button" id="pickBtn">اختيار ملفات</button>
       <span class="file-name" id="fileName">مفيش ملف مختار</span>
       <input type="file" id="file" multiple hidden>
@@ -119,6 +123,11 @@
     <div id="titleWrap">
       <label for="title">العنوان</label>
       <input type="text" id="title" placeholder="اكتب اسم العنصر" autocomplete="off">
+    </div>
+
+    <div id="bodyWrap" style="display:none">
+      <label for="body">نص العنصر</label>
+      <textarea id="body" rows="8" placeholder="اكتب النص هنا — من غير ملف"></textarea>
     </div>
 
     <label for="album">الألبوم (اختياري)</label>
@@ -478,6 +487,12 @@
     renderFileInfo();
     var ph = { poem:"اسم القصيدة أو النص", image:"اسم الصورة", audio:"اسم التسجيل", video:"اسم الفيديو", book:"اسم الكتاب" }[t];
     $("title").placeholder = ph || "اكتب اسم العنصر";
+    /* نوع «نص» بيتكتب في الخانة نفسها — مش لازم ملف (بطلب علي) */
+    var bw = $("bodyWrap");
+    if (bw) bw.style.display = (t === "poem") ? "block" : "none";
+    var fl = $("fileLabel"), fr = $("fileRow");
+    if (fl) fl.style.display = (t === "poem") ? "none" : "block";
+    if (fr) fr.style.display = (t === "poem") ? "none" : "flex";
   }
 
   function pickFile(){
@@ -548,7 +563,30 @@
     $("title").disabled = on;
     $("album").disabled = on;
     $("pickBtn").disabled = on;
+    if ($("body")) $("body").disabled = on;
     Array.prototype.forEach.call(document.querySelectorAll(".chip"), function(c){ c.disabled = on; });
+  }
+
+  /** عنصر نص من غير ملف: النص بيتكتب جوه index.json نفسه. */
+  async function saveTextItem(title, text, album){
+    var id = makeId("poem");
+    var item = { id:id, type:"poem", title:title, text:text };
+    if (album) item.album = album;
+    var idx = await loadIndex();
+    idx.data.items.push(Object.assign({}, item));
+    idx.data.version = idx.data.version || 1;
+    try{
+      await ghPut("content/index.json", b64FromText(JSON.stringify(idx.data, null, 1)),
+        "Add \"" + title + "\" to index", idx.sha);
+    }catch(e){
+      if (/تعارض/.test(e.message)){
+        var idx2 = await loadIndex();
+        idx2.data.items.push(Object.assign({}, item));
+        await ghPut("content/index.json", b64FromText(JSON.stringify(idx2.data, null, 1)),
+          "Add \"" + title + "\" to index", idx2.sha);
+      } else { throw e; }
+    }
+    return true;
   }
 
   async function uploadOne(file, title, type, album){
@@ -601,7 +639,30 @@
     var title = $("title").value.trim();
     var album = $("album").value.trim();
 
+    var bodyText = ($("body") ? $("body").value : "").trim();
+
     if (!token()){ setStatus(status, "محتاج تحط التوكن الأول في الإعداد.", "err"); $("setup").open = true; return; }
+    /* «نص» بيتنشر من غير ملف: العنوان والنص كفاية. */
+    if (type === "poem" && !files.length){
+      if (!title){ setStatus(status, "اكتب العنوان.", "err"); return; }
+      if (!bodyText){ setStatus(status, "اكتب النص الأول.", "err"); return; }
+      state.busy = true;
+      setBusyUI(true);
+      try{
+        setStatus(status, "بيتنشر…");
+        await saveTextItem(title, bodyText, album);
+        $("title").value = ""; $("body").value = "";
+        setStatus(status, "اتحفظ ونُشر: " + title + " — افتح التطبيق واضغط «تحديث المحتوى».", "ok");
+      }catch(e){
+        console.error(e);
+        setStatus(status, friendlyError(e), "err");
+      }finally{
+        state.busy = false;
+        setBusyUI(false);
+        await refresh();
+      }
+      return;
+    }
     if (!files.length){ setStatus(status, "اختار الملف الأول.", "err"); return; }
     if (!multi && !title){ setStatus(status, "اكتب العنوان.", "err"); return; }
 
