@@ -2,12 +2,6 @@
  "version": 1,
  "items": [
   {
-   "id": "t2",
-   "type": "poem",
-   "title": "قصيدة تجريبية ٢",
-   "file": "content/t2.txt"
-  },
-  {
    "id": "p1",
    "type": "image",
    "title": "صورة سيدي أحمد البدوي",
