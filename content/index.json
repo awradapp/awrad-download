@@ -2,12 +2,6 @@
  "version": 1,
  "items": [
   {
-   "id": "t1",
-   "type": "poem",
-   "title": "قصيدة تجريبية ١",
-   "file": "content/t1.txt"
-  },
-  {
    "id": "t2",
    "type": "poem",
    "title": "قصيدة تجريبية ٢",
