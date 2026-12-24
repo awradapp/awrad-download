@@ -162,10 +162,10 @@
     <div id="versionState"><div class="hint">بيحمّل…</div></div>
 
     <label for="vcode">كود النسخة</label>
-    <input type="text" id="vcode" placeholder="84" dir="ltr" inputmode="numeric" autocomplete="off" spellcheck="false">
+    <input type="text" id="vcode" placeholder="—" dir="ltr" inputmode="numeric" autocomplete="off" spellcheck="false" readonly>
 
     <label for="vname">اسم النسخة (اختياري)</label>
-    <input type="text" id="vname" placeholder="1.11.30" dir="ltr" autocomplete="off" spellcheck="false">
+    <input type="text" id="vname" placeholder="—" dir="ltr" autocomplete="off" spellcheck="false" readonly>
 
     <label>ملف الـAPK</label>
     <div class="file-row">
@@ -173,6 +173,7 @@
       <span class="file-name" id="apkName">مفيش ملف مختار</span>
       <input type="file" id="apk" accept=".apk,application/vnd.android.package-archive" hidden>
     </div>
+    <div class="hint" id="apkInfo"></div>
 
     <label for="vnotes">الجديد في النسخة (اختياري)</label>
     <input type="text" id="vnotes" placeholder="سطر واحد" autocomplete="off">
@@ -220,7 +221,7 @@
   var BIG_WARN = 25 * 1024 * 1024;
   var MAX_SIZE = 40 * 1024 * 1024;
 
-  var state = { type:"poem", files:[], token:"", items:[], busy:false };
+  var state = { type:"poem", files:[], token:"", items:[], busy:false, apkInfo:null };
   var $ = function(id){ return document.getElementById(id); };
 
   function token(){ return localStorage.getItem(TOKEN_KEY) || ""; }
@@ -546,6 +547,15 @@
       return;
     }
     var code = parseInt(codeRaw, 10);
+    var fromApk = state.apkInfo;
+    if (fromApk && fromApk.versionCode && fromApk.versionCode !== code){
+      setStatus(status, "الكود اللي في الخانة (" + code + ") مش مطابق لللي في الملف (" + fromApk.versionCode + "). التطبيق هيقول فيه تحديث ومفيش حاجة تنزّل — امسح الملف واختاره تاني.", "err");
+      return;
+    }
+    if (fromApk && fromApk.versionName && vname && fromApk.versionName !== vname){
+      setStatus(status, "اسم النسخة اللي في الخانة (" + vname + ") مش مطابق لللي في الملف (" + fromApk.versionName + ").", "err");
+      return;
+    }
     if (apk.size > MAX_SIZE){ setStatus(status, "الملف أكبر من ٤٠ ميجا. صغّره الأول.", "err"); return; }
 
     state.busy = true;
@@ -576,6 +586,10 @@
       $("vnotes").value = "";
       $("apk").value = "";
       $("apkName").textContent = "مفيش ملف مختار";
+      $("apkInfo").textContent = "";
+      state.apkInfo = null;
+      $("vcode").readOnly = true;
+      $("vname").readOnly = true;
       renderVersion(data);
     }catch(e){
       console.error(e);
@@ -695,6 +709,160 @@
     if (!sections[0].name) sections[0].name = title;
     return { title: title, author:"", note:"", sections: sections };
   }
+
+// ---- APK manifest reader (versionCode / versionName) ----
+function apkU16(dv, o){ return dv.getUint16(o, true); }
+function apkU32(dv, o){ return dv.getUint32(o, true); }
+
+async function apkInflateRaw(bytes){
+  if (typeof DecompressionStream === "undefined") return null;
+  try{
+    var ds = new DecompressionStream("deflate-raw");
+    var stream = new Blob([bytes]).stream().pipeThrough(ds);
+    var buf = await new Response(stream).arrayBuffer();
+    return new Uint8Array(buf);
+  }catch(e){ return null; }
+}
+
+function apkFindManifestEntry(buf){
+  var dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  var n = buf.length;
+  var start = Math.max(0, n - 66000);
+  var eocd = -1;
+  for (var i = n - 22; i >= start; i--){
+    if (buf[i] === 0x50 && buf[i+1] === 0x4b && buf[i+2] === 0x05 && buf[i+3] === 0x06){ eocd = i; break; }
+  }
+  if (eocd < 0) return null;
+  var count = apkU16(dv, eocd + 10);
+  var cdOff = apkU32(dv, eocd + 16);
+  var p = cdOff;
+  for (var k = 0; k < count; k++){
+    if (p + 46 > n || apkU32(dv, p) !== 0x02014b50) return null;
+    var method = apkU16(dv, p + 10);
+    var compSize = apkU32(dv, p + 20);
+    var nameLen = apkU16(dv, p + 28);
+    var extraLen = apkU16(dv, p + 30);
+    var cmtLen = apkU16(dv, p + 32);
+    var localOff = apkU32(dv, p + 42);
+    var name = "";
+    for (var j = 0; j < nameLen; j++) name += String.fromCharCode(buf[p + 46 + j]);
+    if (name === "AndroidManifest.xml"){
+      return { method: method, compSize: compSize, localOff: localOff };
+    }
+    p += 46 + nameLen + extraLen + cmtLen;
+  }
+  return null;
+}
+
+function apkLocalData(buf, entry){
+  var dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  var lo = entry.localOff;
+  if (apkU32(dv, lo) !== 0x04034b50) return null;
+  var nameLen = apkU16(dv, lo + 26);
+  var extraLen = apkU16(dv, lo + 28);
+  var start = lo + 30 + nameLen + extraLen;
+  var end = start + entry.compSize;
+  if (end > buf.length) end = buf.length;
+  return buf.subarray(start, end);
+}
+
+function apkParseStringPool(buf, dv, off, cHeader, cSize){
+  var count = apkU32(dv, off + 8);
+  var flags = apkU32(dv, off + 16);
+  var stringsStart = apkU32(dv, off + 20);
+  var utf8 = (flags & 0x100) !== 0;
+  var out = [];
+  for (var i = 0; i < count; i++){
+    var so = apkU32(dv, off + cHeader + i * 4);
+    var pos = off + stringsStart + so;
+    if (utf8){
+      var p = pos;
+      var l1 = buf[p++];
+      if (l1 & 0x80) p++;
+      var l2 = buf[p++];
+      if (l2 & 0x80){ l2 = ((l2 & 0x7f) << 8) | buf[p++]; }
+      var s = "";
+      for (var b = 0; b < l2; b++) s += String.fromCharCode(buf[p + b]);
+      out.push(decodeURIComponent(escape(s)));
+    } else {
+      var q = pos;
+      var l = apkU16(dv, q); q += 2;
+      if (l & 0x8000){ l = ((l & 0x7fff) << 16) | apkU16(dv, q); q += 2; }
+      var s2 = "";
+      for (var c = 0; c < l; c++) s2 += String.fromCharCode(apkU16(dv, q + c * 2));
+      out.push(s2);
+    }
+  }
+  return out;
+}
+
+function apkParseManifest(buf){
+  var dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  if (buf.length < 8 || apkU16(dv, 0) !== 0x0003) return null;
+  var off = apkU16(dv, 2);
+  var strings = [];
+  var resMap = [];
+  while (off + 8 <= buf.length){
+    var cType = apkU16(dv, off);
+    var cHeader = apkU16(dv, off + 2);
+    var cSize = apkU32(dv, off + 4);
+    if (!cSize || cSize < 8) break;
+    if (cType === 0x0001){
+      strings = apkParseStringPool(buf, dv, off, cHeader, cSize);
+    } else if (cType === 0x0180){
+      var rc = Math.floor((cSize - cHeader) / 4);
+      for (var i = 0; i < rc; i++) resMap.push(apkU32(dv, off + cHeader + i * 4));
+    } else if (cType === 0x0102){
+      var ext = off + cHeader;
+      var nameIdx = apkU32(dv, ext + 4);
+      var attrStart = apkU16(dv, ext + 8);
+      var attrSize = apkU16(dv, ext + 10);
+      var attrCount = apkU16(dv, ext + 12);
+      if (strings[nameIdx] === "manifest"){
+        var res = { versionCode: null, versionName: null };
+        for (var a = 0; a < attrCount; a++){
+          var ap = ext + attrStart + a * attrSize;
+          var aNameIdx = apkU32(dv, ap + 4);
+          var vType = buf[ap + 15];
+          var vData = apkU32(dv, ap + 16);
+          var aname = strings[aNameIdx] || "";
+          if (!aname){
+            var rid = resMap[aNameIdx];
+            if (rid === 0x0101021b) aname = "versionCode";
+            else if (rid === 0x0101021c) aname = "versionName";
+          }
+          if (aname === "versionCode") res.versionCode = vData;
+          if (aname === "versionName"){
+            res.versionName = (vType === 0x03) ? (strings[vData] || "") : String(vData);
+          }
+        }
+        return res;
+      }
+    }
+    off += cSize;
+  }
+  return null;
+}
+
+async function apkReadVersion(file){
+  try{
+    var buf = new Uint8Array(await file.arrayBuffer());
+    var entry = apkFindManifestEntry(buf);
+    if (!entry) return null;
+    var data = apkLocalData(buf, entry);
+    if (!data) return null;
+    var xml = data;
+    if (entry.method === 8){
+      xml = await apkInflateRaw(data);
+      if (!xml) return null;
+    } else if (entry.method !== 0){
+      return null;
+    }
+    return apkParseManifest(xml);
+  }catch(e){
+    return null;
+  }
+}
 
   function setBusyUI(on){
     $("saveBtn").disabled = on;
@@ -931,9 +1099,29 @@
     if (b) setType(b.dataset.type);
   });
   $("pickApk").addEventListener("click", function(){ if (!state.busy) $("apk").click(); });
-  $("apk").addEventListener("change", function(){
+  $("apk").addEventListener("change", async function(){
     var f = $("apk").files && $("apk").files[0];
     $("apkName").textContent = f ? (f.name + " · " + bytes(f.size)) : "مفيش ملف مختار";
+    state.apkInfo = null;
+    $("vcode").value = "";
+    $("vname").value = "";
+    $("vcode").readOnly = true;
+    $("vname").readOnly = true;
+    $("apkInfo").textContent = "";
+    if (!f) return;
+    $("apkInfo").textContent = "بيقرا النسخة من الملف…";
+    var info = await apkReadVersion(f);
+    if (info && info.versionCode){
+      state.apkInfo = info;
+      $("vcode").value = String(info.versionCode);
+      $("vname").value = info.versionName || "";
+      $("apkInfo").textContent = "من الملف: كود " + info.versionCode +
+        (info.versionName ? " · اسم " + info.versionName : "");
+    } else {
+      $("vcode").readOnly = false;
+      $("vname").readOnly = false;
+      $("apkInfo").textContent = "مش قادر أقرا النسخة من الملف — اكتبها بنفسك.";
+    }
   });
   $("publishApk").addEventListener("click", publishVersion);
   $("pickBtn").addEventListener("click", pickFile);
