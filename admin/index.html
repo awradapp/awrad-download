@@ -47,6 +47,11 @@
   }
   .chip[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#fff;font-weight:600}
   .chip:disabled{opacity:.45;cursor:default}
+  .chips.albums{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0 2px}
+  .chips.albums .chip{padding:7px 12px;border-radius:99px;font-size:13px}
+  .hint.warn{color:var(--danger);font-weight:600}
+  .copy{background:transparent;border:0;color:var(--muted);font-size:15px;line-height:1;padding:6px 7px;cursor:pointer;font-family:inherit}
+  .copy.ok{color:var(--green);font-weight:700}
   .file-btn:disabled{opacity:.45;cursor:default}
   input[type=text]:disabled{opacity:.6}
   .file-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -61,6 +66,7 @@
   }
   .btn:disabled{opacity:.55;cursor:default}
   .btn.ghost{background:transparent;color:var(--green);border:1px solid var(--line);font-weight:500;margin-top:10px}
+  .btn.danger{background:transparent;color:var(--danger);border:1px solid var(--danger);font-weight:500;margin-top:10px}
   .status{margin-top:10px;font-size:14px;min-height:20px}
   .status.ok{color:var(--green)} .status.err{color:var(--danger)}
   details summary{cursor:pointer;font-size:15px;font-weight:600;color:var(--muted);list-style:none}
@@ -119,6 +125,10 @@
       <span class="file-name" id="fileName">مفيش ملف مختار</span>
       <input type="file" id="file" multiple hidden>
     </div>
+
+    <label id="linkLabel" for="link">أو رابط مباشر (بدل رفع ملف)</label>
+    <input type="text" id="link" dir="ltr" placeholder="https://..." autocomplete="off" spellcheck="false">
+    <div class="hint" id="linkHint">لو حطيت رابط هنا، مش هيترفع أي ملف — العنصر بيتسجل باللينك ده زي ما هو. مناسب للفيديوهات الكبيرة اللي على GitHub Releases.</div>
 
     <div id="titleWrap">
       <label for="title">العنوان</label>
@@ -179,11 +189,15 @@
     <input type="text" id="vnotes" placeholder="سطر واحد" autocomplete="off">
 
     <button class="btn" type="button" id="publishApk">نشر النسخة</button>
+    <button class="btn danger" type="button" id="unpublishApk" disabled>إلغاء نشر النسخة</button>
     <div class="status" id="verStatus"></div>
   </section>
 
   <section class="card">
     <h2>العناصر المنشورة</h2>
+    <input type="text" id="itemSearch" placeholder="دوّر بالاسم أو الألبوم" autocomplete="off" spellcheck="false">
+    <div class="chips albums" id="albumChips"></div>
+    <div class="hint" id="filterInfo"></div>
     <ul class="items" id="items"><li class="empty">بيحمّل…</li></ul>
     <div class="hint" id="spaceInfo"></div>
     <button class="btn ghost" type="button" id="reloadBtn">تحديث القائمة</button>
@@ -224,7 +238,7 @@
   var IMG_MAX_W = 1600;      /* أقصى عرض للصورة بعد الضغط */
   var IMG_QUALITY = 0.82;    /* جودة WebP */
 
-  var state = { type:"poem", files:[], token:"", items:[], busy:false, apkInfo:null, repoKB:0 };
+  var state = { type:"poem", files:[], token:"", items:[], busy:false, apkInfo:null, repoKB:0, hasVersion:false, query:"", albumFilter:"" };
   var $ = function(id){ return document.getElementById(id); };
 
   function token(){ return localStorage.getItem(TOKEN_KEY) || ""; }
@@ -263,6 +277,13 @@
     return new TextDecoder().decode(u8);
   }
 
+  /** خطأ جاي من رد HTTP: بنحفظ الكود عشان نفرّق 401 عن مشكلة نت. */
+  function httpErr(status){
+    var e = new Error(apiError(status));
+    e.status = status;
+    return e;
+  }
+
   function apiError(status, body){
     if (status === 401) return "التوكن مش صالح أو منتهي. اعمل توكن جديد وحطه في الإعداد.";
     if (status === 403) return "التوكن مش معاه صلاحية الكتابة على المحتوى (Contents: Read and write).";
@@ -275,7 +296,7 @@
   function friendlyError(e){
     var m = (e && e.message) ? String(e.message) : "";
     if (/^(التوكن|محتاج|اختار|اكتب|الملف أكبر|مش لاقي|حصل تعارض|جيت هاب|العنصر)/.test(m)) return m;
-    if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) return "النت قطع أو السيرفر مش رادّ";
+    if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) return "مش قادر يوصل لجيت هاب — اتأكد من النت وجرّب تاني";
     return "حصل خطأ غير متوقع";
   }
 
@@ -283,7 +304,7 @@
     var r = await fetch(API + "/repos/" + REPO + "/contents/" + path + "?ref=" + BRANCH, {
       headers: headers(), cache:"no-store"
     });
-    if (!r.ok) throw new Error(apiError(r.status, await r.text()));
+    if (!r.ok) throw httpErr(r.status);
     return r.json();
   }
 
@@ -295,7 +316,7 @@
       headers: Object.assign({"Content-Type":"application/json"}, headers()),
       body: JSON.stringify(body)
     });
-    if (!r.ok) throw new Error(apiError(r.status, await r.text()));
+    if (!r.ok) throw httpErr(r.status);
     return r.json();
   }
 
@@ -305,7 +326,7 @@
       headers: Object.assign({"Content-Type":"application/json"}, headers()),
       body: JSON.stringify({ message: message, sha: sha, branch: BRANCH })
     });
-    if (!r.ok && r.status !== 404) throw new Error(apiError(r.status, await r.text()));
+    if (!r.ok && r.status !== 404) throw httpErr(r.status);
     return true;
   }
 
@@ -314,7 +335,7 @@
       headers: headers(), cache:"no-store"
     });
     if (r.status === 404) return null;
-    if (!r.ok) throw new Error(apiError(r.status, await r.text()));
+    if (!r.ok) throw httpErr(r.status);
     return r.json();
   }
 
@@ -335,7 +356,8 @@
       img.loading = "lazy";
       img.decoding = "async";
       img.alt = "";
-      img.src = RAW + String(it.file).split("/").map(encodeURIComponent).join("/");
+      var f = String(it.file);
+      img.src = /^https?:\/\//i.test(f) ? f : RAW + f.split("/").map(encodeURIComponent).join("/");
       img.onerror = function(){ img.remove(); d.innerHTML = ICON.image; };
       d.appendChild(img);
     } else {
@@ -352,23 +374,68 @@
       var a = (it.album || "").trim();
       if (a && !seen[a]){ seen[a] = 1; list.push(a); }
     });
-    list.sort();
+    list.sort(function(x, y){ return x.localeCompare(y, "ar"); });
     dl.innerHTML = "";
     list.forEach(function(a){
       var o = document.createElement("option");
       o.value = a;
       dl.appendChild(o);
     });
+
+    /* شرائح الألبومات فوق قائمة العناصر */
+    var box = $("albumChips");
+    if (!box) return;
+    if (state.albumFilter && list.indexOf(state.albumFilter) < 0) state.albumFilter = "";
+    box.innerHTML = "";
+    var opts = [{ v:"", l:"الكل" }].concat(list.map(function(a){ return { v:a, l:a }; }));
+    opts.forEach(function(o){
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip";
+      b.textContent = o.l;
+      b.setAttribute("aria-pressed", String(state.albumFilter === o.v));
+      b.addEventListener("click", function(){
+        state.albumFilter = o.v;
+        renderAlbums();
+        renderItems();
+      });
+      box.appendChild(b);
+    });
+  }
+
+  /* بحث عربي: بيتجاهل التشكيل والفروق بين أ/ا و ى/ي و ة/ه */
+  function normAr(x){
+    return String(x == null ? "" : x).toLowerCase()
+      .replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه")
+      .replace(/[\u064B-\u0652\u0670]/g, "");
   }
 
   function renderItems(){
     var ul = $("items");
     ul.innerHTML = "";
+    var info = $("filterInfo");
     if (!state.items.length){
+      if (info) info.textContent = "";
       ul.innerHTML = '<li class="empty">مفيش عناصر لسه.</li>';
       return;
     }
-    state.items.forEach(function(it){
+    var q = normAr(state.query).trim();
+    var shown = state.items.filter(function(it){
+      if (state.albumFilter && String(it.album || "") !== state.albumFilter) return false;
+      if (!q) return true;
+      var hay = normAr([it.title, it.album, TYPE_LABEL[it.type] || it.type, it.id].join(" "));
+      return hay.indexOf(q) >= 0;
+    });
+    if (info){
+      info.textContent = (q || state.albumFilter)
+        ? ("ظاهر " + shown.length + " من " + state.items.length)
+        : "";
+    }
+    if (!shown.length){
+      ul.innerHTML = '<li class="empty">مفيش نتايج للبحث ده.</li>';
+      return;
+    }
+    shown.forEach(function(it){
       var li = document.createElement("li");
       var box = document.createElement("div");
       box.className = "t";
@@ -377,7 +444,8 @@
       t.textContent = it.title || it.id || "(بدون عنوان)";
       var m = document.createElement("div");
       m.className = "meta";
-      m.textContent = (TYPE_LABEL[it.type] || it.type) + (it.bytes ? " · " + bytes(it.bytes) : "") + (it.album ? " · " + it.album : "");
+      var isLink = /^https?:\/\//i.test(String(it.file || ""));
+      m.textContent = (TYPE_LABEL[it.type] || it.type) + (isLink ? " · رابط" : "") + (it.bytes ? " · " + bytes(it.bytes) : "") + (it.album ? " · " + it.album : "");
       box.appendChild(t); box.appendChild(m);
       var edit = document.createElement("button");
       edit.className = "edit";
@@ -392,7 +460,18 @@
       del.textContent = "×";
       del.addEventListener("click", function(){ removeItem(it); });
       li.appendChild(thumbFor(it));
-      li.appendChild(box); li.appendChild(edit); li.appendChild(del);
+      li.appendChild(box);
+      if (isLink){
+        var cp = document.createElement("button");
+        cp.className = "copy";
+        cp.type = "button";
+        cp.title = "نسخ اللينك";
+        cp.setAttribute("aria-label", "نسخ اللينك");
+        cp.textContent = "⧉";
+        cp.addEventListener("click", function(){ copyLink(String(it.file || ""), cp); });
+        li.appendChild(cp);
+      }
+      li.appendChild(edit); li.appendChild(del);
       ul.appendChild(li);
     });
   }
@@ -425,6 +504,16 @@
     albumInput.value = it.album || "";
     albumInput.placeholder = "ألبوم (اختياري)";
 
+    var linkInput = document.createElement("input");
+    linkInput.type = "text";
+    linkInput.className = "edit-title";
+    linkInput.dir = "ltr";
+    linkInput.style.textAlign = "left";
+    var wasLink = /^https?:\/\//i.test(String(it.file || ""));
+    linkInput.value = wasLink ? String(it.file) : "";
+    linkInput.placeholder = wasLink ? "الرابط المباشر" : (it.file ? "ملف مرفوع — سيبها فاضية لو مش هتغيّرها" : "رابط مباشر (اختياري)");
+    linkInput.style.marginTop = "7px";
+
     var actions = document.createElement("div");
     actions.className = "edit-actions";
     var ok = document.createElement("button");
@@ -445,20 +534,26 @@
 
     li.appendChild(input);
     li.appendChild(row2);
+    if (it.type !== "poem" || it.file) li.appendChild(linkInput);
     li.appendChild(actions);
 
-    ok.addEventListener("click", function(){ saveEdit(it, input.value, sel.value, albumInput.value); });
+    ok.addEventListener("click", function(){ saveEdit(it, input.value, sel.value, albumInput.value, linkInput.value); });
     cancel.addEventListener("click", function(){ renderItems(); });
     input.focus();
   }
 
-  async function saveEdit(it, newTitle, newType, newAlbum){
+  async function saveEdit(it, newTitle, newType, newAlbum, newLink){
     if (state.busy) return;
     var status = $("listStatus");
     var title = (newTitle || "").trim();
     var album = (newAlbum || "").trim();
+    var link = (newLink == null ? "" : String(newLink)).trim();
     if (!token()){ setStatus(status, "محتاج التوكن الأول عشان تعدّل.", "err"); return; }
     if (!title){ setStatus(status, "اكتب الاسم الأول.", "err"); return; }
+    if (link && !/^https?:\/\/\S+$/i.test(link)){
+      setStatus(status, "الرابط لازم يبدأ بـ http:// أو https://", "err");
+      return;
+    }
     state.busy = true;
     setStatus(status, "بيحفظ…");
     try{
@@ -469,6 +564,7 @@
           x.title = title;
           if (newType) x.type = newType;
           if (album) x.album = album; else delete x.album;
+          if (link){ x.file = link; delete x.bytes; }
           found = true;
         }
       });
@@ -498,6 +594,8 @@
     var box = $("versionState");
     if (!box) return;
     box.innerHTML = "";
+    state.hasVersion = !!v;
+    if ($("unpublishApk")) $("unpublishApk").disabled = state.busy || !state.hasVersion;
     if (!v){
       box.innerHTML = '<div class="hint">مفيش نسخة منشورة لسه.</div>';
       return;
@@ -603,6 +701,35 @@
     }
   }
 
+  /**
+   * يشيل النسخة المنشورة (content/version.json) من غير ما يرفع أي ملف.
+   * التطبيق بيعتبر 404 على version.json = مفيش تحديث معلن، وبيمسح الرقم المتسجل عنده.
+   * ملف الـAPK نفسه بيفضل في المستودع.
+   */
+  async function unpublishVersion(){
+    if (state.busy) return;
+    var status = $("verStatus");
+    if (!token()){ setStatus(status, "محتاج تحط التوكن الأول في الإعداد.", "err"); $("setup").open = true; return; }
+    if (!confirm("تشيل النسخة المنشورة؟\n\nالتطبيق مش هيقول فيه تحديث لحد ما تنشر نسخة تانية. ملف الـAPK بيفضل في المستودع، ومفيش أي ملف بيترفع.")) return;
+    state.busy = true;
+    setBusyUI(true);
+    try{
+      setStatus(status, "بيشيل النسخة المنشورة…");
+      var j = await ghGetOptional(VERSION_PATH);
+      if (!j){ renderVersion(null); setStatus(status, "مفيش نسخة منشورة أصلاً.", "ok"); return; }
+      await ghDelete(VERSION_PATH, "Unpublish app version", j.sha);
+      renderVersion(null);
+      setStatus(status, "اتشالت النسخة المنشورة. مفيش تحديث هيظهر لحد ما تنشر نسخة.", "ok");
+    }catch(e){
+      console.error(e);
+      setStatus(status, friendlyError(e), "err");
+      try { await refreshVersion(); } catch(e2){}
+    }finally{
+      state.busy = false;
+      setBusyUI(false);
+    }
+  }
+
   async function refresh(){
     if ($("listStatus").textContent === "") setStatus($("listStatus"), "بيحمّل…");
     try{
@@ -618,6 +745,23 @@
   }
 
   /** المساحة: حجم المستودع على جيت هاب + حجم المحتوى المنشور. */
+  /* حد جيت هاب للريبو ١ جيجا — بنحذّر من ٨٠٠ ميجا */
+  var REPO_LIMIT_KB = 1024 * 1024, REPO_WARN_KB = 800 * 1024;
+
+  function spaceLine(txt, kb){
+    var el = $("spaceInfo");
+    if (!el) return;
+    if (kb >= REPO_WARN_KB){
+      var pct = Math.min(100, Math.round(kb / REPO_LIMIT_KB * 100));
+      el.className = "hint warn";
+      el.textContent = "⚠ المستودع قرب من حد الجيجا (" + pct + "٪). " + txt +
+        ". امسح عناصر مش محتاجها، أو حط الملفات الكبيرة على Release واستخدم خانة «رابط».";
+    } else {
+      el.className = "hint";
+      el.textContent = txt;
+    }
+  }
+
   async function updateSpace(){
     var el = $("spaceInfo");
     if (!el) return;
@@ -625,7 +769,7 @@
     state.items.forEach(function(it){ if (it.bytes){ tot += it.bytes; n++; } });
     var txt = n ? ("المحتوى المنشور: " + bytes(tot) + " في " + state.items.length + " عنصر") : "";
     if (state.repoKB) txt += (txt ? " · " : "") + "المستودع كله: " + bytes(state.repoKB * 1024);
-    el.textContent = txt;
+    spaceLine(txt, state.repoKB || 0);
     try{
       var r = await fetch(API + "/repos/" + REPO, { headers: headers(), cache:"no-store" });
       if (r.ok){
@@ -634,7 +778,7 @@
           state.repoKB = j.size;
           var t2 = n ? ("المحتوى المنشور: " + bytes(tot) + " في " + state.items.length + " عنصر") : "";
           if (t2) t2 += " · ";
-          el.textContent = t2 + "المستودع كله: " + bytes(j.size * 1024);
+          spaceLine(t2 + "المستودع كله: " + bytes(j.size * 1024), j.size);
         }
       }
     }catch(e){}
@@ -672,6 +816,12 @@
     var fl = $("fileLabel"), fr = $("fileRow");
     if (fl) fl.style.display = (t === "poem") ? "none" : "block";
     if (fr) fr.style.display = (t === "poem") ? "none" : "flex";
+    /* خانة الرابط للعناصر اللي ليها ملف — مش لنوع «نص» */
+    var ll = $("linkLabel"), li = $("link"), lh = $("linkHint");
+    if (ll) ll.style.display = (t === "poem") ? "none" : "block";
+    if (li) li.style.display = (t === "poem") ? "none" : "block";
+    if (lh) lh.style.display = (t === "poem") ? "none" : "block";
+    if (t === "poem" && li) li.value = "";
   }
 
   function pickFile(){
@@ -896,11 +1046,13 @@ async function apkReadVersion(file){
     $("title").disabled = on;
     $("album").disabled = on;
     $("pickBtn").disabled = on;
+    if ($("link")) $("link").disabled = on;
     $("vcode").disabled = on;
     $("vname").disabled = on;
     $("vnotes").disabled = on;
     $("pickApk").disabled = on;
     $("publishApk").disabled = on;
+    if ($("unpublishApk")) $("unpublishApk").disabled = on || !state.hasVersion;
     if ($("body")) $("body").disabled = on;
     Array.prototype.forEach.call(document.querySelectorAll(".chip"), function(c){ c.disabled = on; });
   }
@@ -926,6 +1078,27 @@ async function apkReadVersion(file){
     }
     return true;
   }
+  /** عنصر بلينك مباشر: مفيش رفع خالص — اللينك الكامل بيتكتب في خانة file. */
+  async function saveLinkItem(title, link, type, album){
+    var id = makeId(type);
+    var item = { id:id, type:type, title:title, file:link };
+    if (album) item.album = album;
+    var idx = await loadIndex();
+    idx.data.items.push(item);
+    try{
+      await ghPut("content/index.json", b64FromText(JSON.stringify(idx.data, null, 1)),
+        "Add \"" + title + "\" to index (link)", idx.sha);
+    }catch(e){
+      /* تعارض: نقرأ الفهرس تاني ونحاول مرة واحدة كمان */
+      if (!/تعارض/.test(String(e && e.message))) throw e;
+      var idx2 = await loadIndex();
+      idx2.data.items.push(item);
+      await ghPut("content/index.json", b64FromText(JSON.stringify(idx2.data, null, 1)),
+        "Add \"" + title + "\" to index (link)", idx2.sha);
+    }
+    return true;
+  }
+
 
   /** ضغط الصور: تصغير لأقصى عرض 1600 وتحويل WebP — الحجم بينزل كتير من غير فرق باين. */
   function compressImage(file){
@@ -1039,6 +1212,31 @@ async function apkReadVersion(file){
       }
       return;
     }
+    /* رابط مباشر: مفيش رفع، واللينك الكامل بيتسجل في خانة file. */
+    var link = ($("link") ? $("link").value.trim() : "");
+    if (link){
+      if (files.length){ setStatus(status, "اختار حاجة واحدة: يا ملف يا رابط — مش الاتنين.", "err"); return; }
+      if (!/^https?:\/\/\S+$/i.test(link)){
+        setStatus(status, "الرابط لازم يبدأ بـ http:// أو https://", "err"); return;
+      }
+      if (!title){ setStatus(status, "اكتب العنوان.", "err"); return; }
+      state.busy = true;
+      setBusyUI(true);
+      try{
+        setStatus(status, "بيسجّل الرابط…");
+        await saveLinkItem(title, link, type, album);
+        $("title").value = ""; $("link").value = "";
+        setStatus(status, "اتحفظ ونُشر: " + title + " — افتح التطبيق واضغط «تحديث المحتوى».", "ok");
+      }catch(e){
+        console.error(e);
+        setStatus(status, friendlyError(e), "err");
+      }finally{
+        state.busy = false;
+        setBusyUI(false);
+        await refresh();
+      }
+      return;
+    }
     if (!files.length){ setStatus(status, "اختار الملف الأول.", "err"); return; }
     if (!multi && !title){ setStatus(status, "اكتب العنوان.", "err"); return; }
 
@@ -1094,6 +1292,39 @@ async function apkReadVersion(file){
     await refresh();
   }
 
+  function copyLink(url, btn){
+    function ok(){
+      if (!btn) return;
+      var old = btn.textContent;
+      btn.textContent = "✓";
+      btn.classList.add("ok");
+      setTimeout(function(){ btn.textContent = old; btn.classList.remove("ok"); }, 1300);
+    }
+    function fallback(){
+      try{
+        var ta = document.createElement("textarea");
+        ta.value = url;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        var done = document.execCommand("copy");
+        document.body.removeChild(ta);
+        if (done) ok();
+        else setStatus($("listStatus"), "مش قادر أنسخ أوتوماتيك. اللينك: " + url, "err");
+      }catch(e){
+        setStatus($("listStatus"), "مش قادر أنسخ أوتوماتيك. اللينك: " + url, "err");
+      }
+    }
+    try{
+      if (navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(url).then(ok, fallback);
+      } else {
+        fallback();
+      }
+    }catch(e){ fallback(); }
+  }
+
   async function removeItem(it){
     if (state.busy) return;
     if (!token()){ setStatus($("listStatus"), "محتاج التوكن الأول عشان تحذف.", "err"); return; }
@@ -1106,7 +1337,7 @@ async function apkReadVersion(file){
       await ghPut("content/index.json", b64FromText(JSON.stringify(idx.data, null, 1)),
         "Remove \"" + (it.title || it.id) + "\" from index", idx.sha);
 
-      if (it.file){
+      if (it.file && !/^https?:\/\//i.test(String(it.file))){
         var rel = String(it.file).replace(/^content\//, "");
         try{
           var meta = await ghGet("content/" + rel);
@@ -1125,6 +1356,8 @@ async function apkReadVersion(file){
 
   function renderTokenState(){
     var box = $("tokenState"), form = $("tokenForm");
+    /* الإعداد بيتقفل لوحده لما يكون فيه توكن محفوظ، ويفضل مفتوح لو مفيش */
+    if ($("setup")) $("setup").open = !token();
     if (token()){
       form.style.display = "none";
       box.innerHTML = '<div class="who">التوكن محفوظ على الجهاز ده.</div>';
@@ -1150,13 +1383,14 @@ async function apkReadVersion(file){
     setStatus($("status"), "بيتأكد من التوكن…");
     try{
       var r = await fetch(API + "/user", { headers: headers(), cache:"no-store" });
-      if (!r.ok) throw new Error(apiError(r.status));
+      if (!r.ok) throw httpErr(r.status);
       var u = await r.json();
       renderTokenState();
       setStatus($("status"), "تم. التوكن شغال على حساب @" + u.login, "ok");
       await refresh();
     }catch(e){
-      localStorage.removeItem(TOKEN_KEY);
+      /* التوكن بيتشال بس لما جيت هاب يقول 401 فعلاً — مش لما النت يقطع */
+      if (e && e.status === 401) localStorage.removeItem(TOKEN_KEY);
       setStatus($("status"), friendlyError(e), "err");
     }
   }
@@ -1191,10 +1425,15 @@ async function apkReadVersion(file){
     }
   });
   $("publishApk").addEventListener("click", publishVersion);
+  $("unpublishApk").addEventListener("click", unpublishVersion);
   $("pickBtn").addEventListener("click", pickFile);
   $("file").addEventListener("change", onFile);
   $("saveBtn").addEventListener("click", save);
   $("reloadBtn").addEventListener("click", refresh);
+  if ($("itemSearch")) $("itemSearch").addEventListener("input", function(){
+    state.query = $("itemSearch").value;
+    renderItems();
+  });
   $("saveToken").addEventListener("click", saveToken);
 
   window.addEventListener("error", function(){
