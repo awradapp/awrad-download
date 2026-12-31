@@ -96,6 +96,13 @@
    "file": "content/image-imy8pqw009av.webp",
    "bytes": 124330,
    "album": "الأذان"
+  },
+  {
+   "id": "bmyb7xp1ywmk",
+   "type": "book",
+   "title": "راحة الأرواح",
+   "file": "content/book-bmyb7xp1ywmk.json",
+   "bytes": 279004
   }
  ]
 }
